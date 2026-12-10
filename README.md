@@ -40,10 +40,12 @@ If background removal misses part of a subject (like an arm or strap) or leaves 
 3. Click **Re-evaluate** or press `Enter`. Only the marked region is updated and blended back into the full-resolution cutout.
 4. Press `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` / `Cmd+Y` on macOS) to step through highlights and passes, and `Esc` or `✕` to close.
 
+Both refinement engines run locally on your machine. The difference is which model they use:
+
 | Engine | Best for | How it works |
 | --- | --- | --- |
-| Local AI (default) | Missed limbs, props, and solid edges | Crops around your strokes, re-runs the active cutout model at higher local detail, and snaps edges with an edge-guided filter. Needs no extra download. |
-| AI Matte (optional, ~104 MB) | Hair, fur, semi-transparent fabrics, and low-contrast edges | Builds a trimap from your cutout and Keep/Drop strokes and runs ViTMatte-Small. Selecting it prompts a one-time download in Settings › Models. |
+| Local AI (default) | Missed limbs, props, and solid edges | Uses your active included (or custom) cutout model on a crop around your strokes, then snaps edges with an edge-guided filter. Needs no extra download. |
+| AI Matte (optional, ~104 MB) | Hair, fur, semi-transparent fabrics, and low-contrast edges | Builds a trimap from your cutout and Keep/Drop strokes and runs ViTMatte-Small locally. Selecting it prompts a one-time download in Settings › Models. |
 
 ## PhotoCraft plug-ins (optional)
 
