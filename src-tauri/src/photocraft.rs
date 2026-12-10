@@ -113,13 +113,8 @@ impl Default for PhotoCraftConfig {
 
 static CACHED_CONFIG: Mutex<Option<PhotoCraftConfig>> = Mutex::new(None);
 
-fn config_file_path(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app data directory: {e}")))?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-    Ok(dir.join("photocraft.json"))
+fn config_file_path(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    Ok(crate::portable::photocraft_config_path())
 }
 
 pub fn load_config(app: &tauri::AppHandle) -> PhotoCraftConfig {
@@ -153,13 +148,8 @@ pub fn minimize_to_tray_enabled(app: &tauri::AppHandle) -> bool {
     load_config(app).minimize_to_tray
 }
 
-fn managed_token_path(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app data directory: {e}")))?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-    Ok(dir.join("photocraft-control.token"))
+fn managed_token_path(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    Ok(crate::portable::photocraft_token_path())
 }
 
 fn generate_hex_token(byte_len: usize) -> Result<String, AppError> {
@@ -848,7 +838,7 @@ pub struct PhotoCraftStatus {
     pub plugins: PluginInstallStatus,
 }
 
-fn candidate_plugin_dirs(app: &tauri::AppHandle, cfg: &PhotoCraftConfig) -> Vec<PathBuf> {
+fn candidate_plugin_dirs(_app: &tauri::AppHandle, cfg: &PhotoCraftConfig) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut push_unique = |p: PathBuf| {
         if !dirs.iter().any(|existing| existing == &p) {
@@ -876,9 +866,7 @@ fn candidate_plugin_dirs(app: &tauri::AppHandle, cfg: &PhotoCraftConfig) -> Vec<
         }
     }
 
-    if let Ok(app_data) = app.path().app_data_dir() {
-        push_unique(app_data.join("photocraft-plugins"));
-    }
+    push_unique(crate::portable::plugins_fallback_dir());
 
     dirs
 }
@@ -1529,12 +1517,7 @@ pub async fn photocraft_install_plugins(
                 .into_iter()
                 .next()
                 .map(|d| d.join("Plugins"))
-                .unwrap_or_else(|| {
-                    app.path()
-                        .app_data_dir()
-                        .unwrap_or_else(|_| PathBuf::from("."))
-                        .join("photocraft-plugins")
-                })
+                .unwrap_or_else(crate::portable::plugins_fallback_dir)
         };
 
         std::fs::create_dir_all(&dir).map_err(|e| {

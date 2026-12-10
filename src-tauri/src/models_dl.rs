@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 use crate::inference::{self, ModelId};
 use crate::AppError;
@@ -53,13 +53,9 @@ impl Drop for BusyGuard {
     }
 }
 
-/// Folder for models the user downloaded. Lives in the app's data folder, so it
-/// survives updates and is not touched by the installer.
-fn downloaded_dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join("downloaded-models"))
-        .map_err(|e| AppError::Io(format!("couldn't resolve app data directory: {e}")))
+/// Folder for models the user downloaded. Lives inside the portable `data/models` folder.
+fn downloaded_dir(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    Ok(crate::portable::downloaded_models_dir())
 }
 
 /// Where a downloaded file with this name would be, if it exists.

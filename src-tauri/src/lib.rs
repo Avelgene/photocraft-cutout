@@ -6,6 +6,7 @@ mod inference;
 mod memstat;
 mod models_dl;
 mod photocraft;
+mod portable;
 mod priority;
 mod refiner;
 mod themes;
@@ -172,31 +173,29 @@ fn is_cancelled() -> bool {
 /// every `remove_background` call.
 static RESULTS_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-pub(crate) fn results_dir(app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
+pub(crate) fn results_dir(_app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
     if let Some(dir) = RESULTS_DIR.get() {
         return Ok(dir);
     }
 
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app cache directory: {e}")))?
-        .join("results");
-
+    let dir = portable::results_cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
 
     let _ = RESULTS_DIR.set(dir);
     Ok(RESULTS_DIR.get().expect("just set"))
 }
 
-/// Resolve a specific model's file path. In production builds models live
-/// in the app's resource directory (see `bundle.resources` in
-/// tauri.conf.json). The Lite installer only ships the Fast model, so a model
-/// the user downloaded (see models_dl.rs) is looked for next. In `tauri dev`
-/// there is no bundle, so we fall back to the repo-relative `../models/` used
-/// during development.
+/// Resolve a specific model's file path. In portable builds shipped models live
+/// in `models/` next to the executable (or inside the app bundle's resource
+/// directory), followed by on-demand downloads in `data/models/`, and finally
+/// the repo-relative `../models/` during development.
 fn resolve_model_path(app: &tauri::AppHandle, model: inference::ModelId) -> PathBuf {
     let filename = model.filename();
+
+    let portable_bundled = portable::app_dir().join("models").join(filename);
+    if portable_bundled.exists() {
+        return portable_bundled;
+    }
 
     if let Ok(resource_dir) = app.path().resource_dir() {
         let bundled = resource_dir.join("models").join(filename);
@@ -302,12 +301,8 @@ struct CustomModel {
     input_size: u32,
 }
 
-fn custom_models_dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app data directory: {e}")))?
-        .join("custom-models");
+fn custom_models_dir(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    let dir = portable::custom_models_dir();
     std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
     Ok(dir)
 }
@@ -391,6 +386,11 @@ fn memory_status() -> inference::MemoryStatus {
 fn resolve_eraser_path(app: &tauri::AppHandle) -> PathBuf {
     let filename = eraser::ERASER_FILE;
 
+    let portable_bundled = portable::app_dir().join("models").join(filename);
+    if portable_bundled.exists() {
+        return portable_bundled;
+    }
+
     if let Ok(resource_dir) = app.path().resource_dir() {
         let bundled = resource_dir.join("models").join(filename);
         if bundled.exists() {
@@ -405,10 +405,16 @@ fn resolve_eraser_path(app: &tauri::AppHandle) -> PathBuf {
     PathBuf::from("../models").join(filename)
 }
 
-/// Where the optional AI Matting (ViTMatte) model lives: bundled resource dir,
-/// downloaded models dir (Settings > Models), or `../models/` during dev.
+/// Where the optional AI Matting (ViTMatte) model lives: portable `models/`
+/// folder, bundled resource dir, `data/models/` (Settings > Models), or
+/// `../models/` during dev.
 pub(crate) fn resolve_refiner_path(app: &tauri::AppHandle) -> PathBuf {
     let filename = refiner::REFINER_FILE;
+
+    let portable_bundled = portable::app_dir().join("models").join(filename);
+    if portable_bundled.exists() {
+        return portable_bundled;
+    }
 
     if let Ok(resource_dir) = app.path().resource_dir() {
         let bundled = resource_dir.join("models").join(filename);
@@ -959,17 +965,12 @@ fn scan_folder_for_images(folder_path: String) -> Result<Vec<String>, AppError> 
 /// quick 96px preview) never share cleanup logic or naming by accident.
 static THUMBS_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-fn thumbs_dir(app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
+fn thumbs_dir(_app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
     if let Some(dir) = THUMBS_DIR.get() {
         return Ok(dir);
     }
 
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app cache directory: {e}")))?
-        .join("thumbs");
-
+    let dir = portable::thumbs_cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
 
     let _ = THUMBS_DIR.set(dir);
@@ -1770,7 +1771,12 @@ async fn export_batch(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    portable::cleanup_session_cache();
     memstat::reset_log();
+    memstat::log_line(&format!(
+        "[portable] data directory: {}",
+        portable::data_dir().display()
+    ));
     memstat::log_line(&cpucheck::describe_cpu());
 
     // The bundled ONNX Runtime needs AVX2. Without it the first AI call
@@ -1793,30 +1799,51 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_drag::init())
-        .plugin(
-            tauri_plugin_window_state::Builder::default()
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
-                )
-                .build(),
-        )
         .manage(ImageCache(Mutex::new(None)))
         .setup(|app| {
+            // Allow Tauri's asset protocol to serve cached results, thumbnails,
+            // and theme images from the portable folder on any drive/path.
+            let scope = app.asset_protocol_scope();
+            let _ = scope.allow_directory(portable::app_dir(), true);
+            let _ = scope.allow_directory(portable::data_dir(), true);
+
+            // Build the main window with an explicit portable `data_directory`
+            // so WebView2 / WebKit stores localStorage, presets, and profiles
+            // inside `<app_dir>/data/webview` instead of `%LOCALAPPDATA%`.
+            let win = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("PhotoCraft Cutout")
+            .inner_size(1180.0, 780.0)
+            .min_inner_size(860.0, 560.0)
+            .resizable(true)
+            .center()
+            .decorations(true)
+            .data_directory(portable::webview_dir())
+            .build()?;
+
+            portable::restore_window_geometry(&win);
+
             if let Err(e) = photocraft::setup_tray(app.handle()) {
                 eprintln!("[photocraft] tray icon unavailable (non-fatal): {e}");
             }
             photocraft::start_watcher(app.handle().clone());
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                portable::record_window_geometry(window);
+            }
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                portable::record_window_geometry(window);
                 if photocraft::minimize_to_tray_enabled(window.app_handle()) {
                     api.prevent_close();
                     let _ = window.hide();
                 }
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             load_image,

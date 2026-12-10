@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use tauri::Manager;
 
 use crate::AppError;
 
@@ -25,15 +24,8 @@ const MAX_IMAGE_BYTES: u64 = 40 * 1024 * 1024;
 
 static IMAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn images_dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(format!("couldn't resolve app data directory: {e}")))?
-        .join("themes")
-        .join("images");
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-    Ok(dir)
+fn images_dir(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    Ok(crate::portable::theme_images_dir())
 }
 
 /// A lowercase image extension from the whitelist, or None.

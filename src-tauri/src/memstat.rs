@@ -17,7 +17,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 fn log_path() -> PathBuf {
-    std::env::temp_dir().join("cutout-perf.log")
+    crate::portable::perf_log_path()
 }
 
 /// Starts a fresh log for this app run so the file only ever contains one

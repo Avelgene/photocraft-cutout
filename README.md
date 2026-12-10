@@ -14,20 +14,23 @@ Built on [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app), **
 
 - **Direct PhotoCraft Integration:** Connects to PhotoCraft and registers **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** under **Filter › Plug-ins** — using whichever built-in or custom `.onnx` model is active — with automatic status detection and 1-click install, update, or reinstall.
 - **Refine Cutout (AI Re-evaluate + Ghost Brush):** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate** using **Local AI** (default) or optional **AI Matte (ViTMatte)**, plus a toggleable **Ghost** original overlay behind manual brushes so you never paint blind.
+- **Truly Portable (No Installer):** Ships only as self-contained portable downloads and stores all settings, downloaded models, custom models, themes, WebView profile, window state, cache, and logs inside a local `data/` folder next to the app.
 - **System Tray & Tabbed Settings:** Minimizes to the tray so PhotoCraft plug-ins stay ready in one click, paired with a clean 4-tab Settings window (**PhotoCraft**, **Models**, **Performance**, **Appearance**).
 
 ---
 
-## Download & Install
+## Download & Run (Portable)
 
-Grab the latest release from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases):
+Grab the latest portable release from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases) — no installer required:
 
 - **Windows (Recommended):**
-  - **Full installer** (`PhotoCraft-Cutout_x.y.z_x64-setup.exe`) — bundles all 4 background-removal models + LaMa Object Eraser for immediate offline use.
-  - **Lite installer** (`PhotoCraft-Cutout_x.y.z_x64-lite-setup.exe`) — smaller download bundling `Fast`; download `Balanced`, `Best`, `Best+`, or **Object Eraser** anytime under **Settings › Models** (SHA-256 verified).
-  - **Portable ZIP** (`portable.zip` / `portable-lite.zip`) — unzip anywhere and run `PhotoCraft-Cutout.exe`. *(Requires Microsoft WebView2, preinstalled on Windows 11 and most Windows 10 PCs.)*
-- **macOS (Apple Silicon):** Open the `.dmg` and drag **PhotoCraft Cutout** to **Applications**. *(Intel Macs are not supported.)*
-- **Linux (`x86_64`):** Install the `.deb` (`sudo apt install ./PhotoCraft-Cutout_x.y.z_amd64.deb`) or run the `.AppImage`.
+  - **Portable Full** (`PhotoCraft-Cutout_x.y.z_x64_portable.zip`) — bundles all 4 background-removal models + LaMa Object Eraser for immediate offline use.
+  - **Portable Lite** (`PhotoCraft-Cutout_x.y.z_x64_portable-lite.zip`) — smaller download bundling `Fast`; download `Balanced`, `Best`, `Best+`, or **Object Eraser** anytime under **Settings › Models** (SHA-256 verified).
+  - Unzip anywhere and run `PhotoCraft-Cutout.exe`. *(Requires Microsoft WebView2, preinstalled on Windows 11 and most Windows 10 PCs.)*
+- **macOS (Apple Silicon):** Unzip `PhotoCraft-Cutout_x.y.z_aarch64_macos-portable.zip` and run **PhotoCraft Cutout.app**. *(Intel Macs are not supported.)*
+- **Linux (`x86_64`):** Download the portable `.AppImage`, make it executable (`chmod +x PhotoCraft-Cutout_*.AppImage`), and run it.
+
+All app data (settings, downloaded models, custom `.onnx` models, themes, cache, and logs) is kept inside a `data/` subfolder right next to the app — moving or deleting the folder leaves nothing behind.
 
 > **Note:** Release binaries are not code-signed or Apple-notarized, so Windows SmartScreen or macOS Gatekeeper may display a security warning on launch.
 
@@ -74,8 +77,8 @@ Grab the latest release from [**Releases**](https://github.com/Avelgene/photocra
 | **Best** | BiRefNet Lite (`model.onnx`) | Slower | Fine detail such as hair |
 | **Best+** | BiRefNet Full FP16 (`model_fp16.onnx`) | Slowest | Sharpest cutouts & final exports |
 
-Optional specialty models (downloadable under **Settings › Models**):
-- **Object Eraser (LaMa)** — included in the Full Windows installer; downloadable for Lite, macOS, and Linux.
+Optional specialty models (downloadable into `data/models/` under **Settings › Models**):
+- **Object Eraser (LaMa)** — included in the Windows Portable Full ZIP; downloadable for Portable Lite, macOS, and Linux.
 - **AI Matting (ViTMatte-Small, ~104 MB)** — optional trimap matting engine for **Refine Cutout › AI Matte**.
 
 ### Adding Custom `.onnx` Models
@@ -88,7 +91,7 @@ Open **Settings › Models**, click **Choose `.onnx` file…**, set a name and d
 | **IS-Net style** | `1024` | `isnet-general-use`, `isnet-anime` |
 | **U2-Net style** | `320` | `u2netp`, `u2net_human_seg`, `silueta` |
 
-Custom models appear in the main model dropdown and are automatically used by PhotoCraft's **Cutout: Mask** and **Cutout: Cutout Layer** plug-ins whenever selected.
+Custom models are copied into `data/custom-models/`, appear in the main model dropdown, and are automatically used by PhotoCraft's **Cutout: Mask** and **Cutout: Cutout Layer** plug-ins whenever selected.
 
 ---
 
@@ -99,7 +102,7 @@ Custom models appear in the main model dropdown and are automatically used by Ph
 - **RAM:** 8 GB+ recommended (`Best+` / BiRefNet Full uses several GB while running; enable **Low-memory mode** under **Settings › Performance** on lower-RAM systems).
 - **GPU:** Optional — **Auto** under **Settings › Performance** uses a dedicated GPU when available and falls back to CPU automatically.
 - **100% Offline Processing:** Images never leave your machine. Network access only occurs when you click **Download** under **Settings › Models** or **Check for updates** under **Settings › Appearance**.
-- **Troubleshooting:** Logs are written to `%TEMP%\cutout-perf.log`. Attach it when reporting an issue on [GitHub Issues](https://github.com/Avelgene/photocraft-cutout/issues).
+- **Troubleshooting:** Logs are written to `data/cutout-perf.log` inside the portable folder. Attach it when reporting an issue on [GitHub Issues](https://github.com/Avelgene/photocraft-cutout/issues).
 
 ---
 
