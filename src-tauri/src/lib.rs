@@ -36,7 +36,7 @@ pub enum AppError {
     EncodeFailed(String),
 
     #[error(
-        "This model isn't installed. Try picking a different one from the dropdown, or reinstall Cutout to restore it. (Expected file: {0})"
+        "This model isn't installed. Try picking a different one from the dropdown, or reinstall PhotoCraft Cutout to restore it. (Expected file: {0})"
     )]
     ModelMissing(String),
 

@@ -232,6 +232,17 @@ jobs:
         with:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: "PhotoCraft Cutout ${{ github.ref_name }}"
+          releaseBody: |
+            ## PhotoCraft Cutout ${{ github.ref_name }}
+
+            Model-agnostic offline AI background remover & companion plugin for [PhotoCraft](https://github.com/storytold/photocraft) (BiRefNet Full, BiRefNet Lite, IS-Net, U²-Net, LaMa Object Eraser, and custom `.onnx` models).
+
+            > **Important:** The bundled PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray — they do not work standalone or with upstream Cutout.
+
+            ### Quick Setup (Windows)
+            1. Install `PhotoCraft-Cutout_*_x64-setup.exe` (**Full**, all models offline) or `PhotoCraft-Cutout_*_x64-lite-setup.exe` (**Lite**, downloads extra models on demand), or unzip a **portable ZIP** and run `PhotoCraft-Cutout.exe`.
+            2. Open **Settings › PhotoCraft** → click **Choose `photocraft.exe`…** → click **Launch PhotoCraft**.
+            3. Click **Install Menu Plug-ins (`.wasm`)** to register **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** under **Filter › Plug-ins** in PhotoCraft.
           releaseDraft: true
           args: ${{ matrix.args }}
 
@@ -325,7 +336,16 @@ jobs:
               "",
               "Run PhotoCraft-Cutout.exe. Nothing is installed.",
               "Needs the Microsoft WebView2 runtime (already part of Windows 11 and most Windows 10 PCs).",
-              "Open Settings > PhotoCraft integration to launch PhotoCraft and install the .wasm menu plug-ins.",
+              "",
+              "PhotoCraft Setup:",
+              "1. Open Settings > PhotoCraft and click 'Choose photocraft.exe...' to select your PhotoCraft executable.",
+              "2. Click 'Launch PhotoCraft' to start PhotoCraft with the local control bridge enabled.",
+              "3. Click 'Install Menu Plug-ins (.wasm)' to register Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor.",
+              "",
+              "IMPORTANT: The PhotoCraft .wasm menu plug-ins require this build of PhotoCraft Cutout",
+              "(https://github.com/Avelgene/photocraft-cutout) running in the background or system tray.",
+              "They do not work standalone or with upstream Cutout.",
+              "",
               "Settings and downloaded models are kept in your AppData folder, not in this folder.",
               "https://github.com/Avelgene/photocraft-cutout"
             )
@@ -474,7 +494,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: Cutout ${{ github.ref_name }}
+          name: PhotoCraft Cutout ${{ github.ref_name }}
           draft: true
           files: |
             src-tauri/target/release/bundle/deb/*.deb
@@ -484,14 +504,14 @@ jobs:
         if: matrix.os == 'windows-latest' && steps.portable.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: Cutout-Windows-portable
+          name: PhotoCraft-Cutout-Windows-portable
           path: portable/*.zip
           retention-days: 14
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: Cutout-${{ runner.os }}
+          name: PhotoCraft-Cutout-${{ runner.os }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error
           retention-days: 14

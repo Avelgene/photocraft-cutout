@@ -4380,6 +4380,7 @@ const pcPortInput = document.getElementById("pcPortInput") as HTMLInputElement;
 const pcReconnectBtn = document.getElementById("pcReconnectBtn") as HTMLButtonElement;
 
 const pcDropLabel = document.getElementById("pcDropLabel") as HTMLElement;
+const pcDropChooseBtn = document.getElementById("pcDropChooseBtn") as HTMLButtonElement;
 const pcDropLaunchBtn = document.getElementById("pcDropLaunchBtn") as HTMLButtonElement;
 const pcDropPullBtn = document.getElementById("pcDropPullBtn") as HTMLButtonElement;
 const pcDropQuickMaskBtn = document.getElementById("pcDropQuickMaskBtn") as HTMLButtonElement;
@@ -4417,6 +4418,12 @@ function clearPhotoCraftLayerContext() {
   pcSourceLayerName = null;
 }
 
+function activePhotoCraftModelLabel(): string {
+  const opt = modelSelect.options[modelSelect.selectedIndex];
+  const text = opt?.textContent?.trim();
+  return text && !text.toLowerCase().includes("more models") ? text : "";
+}
+
 function syncPhotoCraftApplyButtons(hasResult: boolean) {
   const show = pcStatus.state === "connected" || pcSourceLayerId !== null;
   pcApplyMaskBtn.classList.toggle("hidden", !show);
@@ -4433,6 +4440,8 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
 
   const connected = status.state === "connected";
   const hasDoc = connected && !!status.documentName;
+  const hasExe = !!(status.exePath || pcConfig.exePath);
+  const modelTag = activePhotoCraftModelLabel();
 
   if (connected) {
     const docSummary = status.documentName
@@ -4443,19 +4452,22 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
       : "PhotoCraft: Connected";
     pcSettingsStatus.textContent = `Connected on 127.0.0.1:${status.port} (${status.source ?? "control"}) · ${docSummary}`;
     pcDropLabel.textContent = status.documentName
-      ? `PhotoCraft connected · ${docSummary}`
+      ? `PhotoCraft connected · ${docSummary}${modelTag ? ` · Model: ${modelTag}` : ""}`
       : "PhotoCraft connected — open an image in PhotoCraft to pull or cut out";
   } else if (status.state === "auth_required") {
     pcStatusPillText.textContent = "PhotoCraft: Token needed";
-    pcSettingsStatus.textContent = `PhotoCraft is listening on port ${status.port}, but the control token didn't match. Launch PhotoCraft from Cutout or enable AI agents in PhotoCraft preferences.`;
-    pcDropLabel.textContent = "PhotoCraft found — launch via Cutout to pair automatically";
+    pcSettingsStatus.textContent = `PhotoCraft is listening on port ${status.port}, but the control token didn't match. Launch PhotoCraft from PhotoCraft Cutout or enable AI agents in PhotoCraft preferences.`;
+    pcDropLabel.textContent = "PhotoCraft found — launch via PhotoCraft Cutout to pair automatically";
   } else {
     pcStatusPillText.textContent = "PhotoCraft: Offline";
     pcSettingsStatus.textContent =
-      "PhotoCraft is not connected. Click Launch PhotoCraft, or enable AI Integrations in PhotoCraft.";
-    pcDropLabel.textContent = "PhotoCraft companion";
+      "PhotoCraft is not connected. Select photocraft.exe and click Launch PhotoCraft, or enable AI Integrations in PhotoCraft.";
+    pcDropLabel.textContent = hasExe
+      ? "PhotoCraft companion"
+      : "PhotoCraft companion — select photocraft.exe to get started";
   }
 
+  pcDropChooseBtn.classList.toggle("hidden", connected || hasExe);
   pcDropLaunchBtn.classList.toggle("hidden", connected);
   pcDropPullBtn.classList.toggle("hidden", !connected);
   pcDropQuickMaskBtn.classList.toggle("hidden", !connected);
@@ -4519,7 +4531,7 @@ async function installPhotoCraftPlugins(targetDir: string | null = null) {
     const liveMsg = report.liveInstalled
       ? "Registered live in PhotoCraft under Filter › Plug-ins."
       : "In PhotoCraft, point Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory.";
-    pcPluginInstallHint.textContent = `Saved ${report.files.join(", ")} to ${report.folder}. ${liveMsg}`;
+    pcPluginInstallHint.textContent = `Saved ${report.files.join(", ")} to ${report.folder}. ${liveMsg} Requires this build of PhotoCraft Cutout running.`;
     showToast(
       report.liveInstalled
         ? "PhotoCraft menu plug-ins installed and live!"
@@ -4608,19 +4620,7 @@ async function runQuickPhotoCraftRemove(mode: "mask" | "cutout") {
   }
 }
 
-pcStatusPill.addEventListener("click", () => {
-  openSettingsModal("photocraft");
-});
-
-pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
-pcDropLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
-pcDropPullBtn.addEventListener("click", () => void pullFromPhotoCraft(false));
-pcDropQuickMaskBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("mask"));
-pcDropQuickCutoutBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("cutout"));
-pcApplyMaskBtn.addEventListener("click", () => void applyCurrentResultToPhotoCraft("mask"));
-pcApplyCutoutBtn.addEventListener("click", () => void applyCurrentResultToPhotoCraft("cutout"));
-
-pcChooseExeBtn.addEventListener("click", async () => {
+async function choosePhotoCraftExe() {
   try {
     const picked = await open({
       multiple: false,
@@ -4640,6 +4640,24 @@ pcChooseExeBtn.addEventListener("click", async () => {
     console.error("choose photocraft executable failed:", err);
     showToast(readableError(err), true);
   }
+}
+
+pcStatusPill.addEventListener("click", () => {
+  openSettingsModal("photocraft");
+});
+
+pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
+pcDropChooseBtn.addEventListener("click", () => void choosePhotoCraftExe());
+pcDropLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
+pcDropPullBtn.addEventListener("click", () => void pullFromPhotoCraft(false));
+pcDropQuickMaskBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("mask"));
+pcDropQuickCutoutBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("cutout"));
+pcApplyMaskBtn.addEventListener("click", () => void applyCurrentResultToPhotoCraft("mask"));
+pcApplyCutoutBtn.addEventListener("click", () => void applyCurrentResultToPhotoCraft("cutout"));
+pcChooseExeBtn.addEventListener("click", () => void choosePhotoCraftExe());
+
+modelSelect.addEventListener("change", () => {
+  if (pcStatus.state === "connected") renderPhotoCraftStatus(pcStatus);
 });
 
 pcInstallPluginsBtn.addEventListener("click", () => void installPhotoCraftPlugins(null));

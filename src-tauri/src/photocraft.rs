@@ -1468,7 +1468,7 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let show = MenuItem::with_id(app, "tray_show", "Show Cutout", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "tray_show", "Show PhotoCraft Cutout", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let quick_mask = MenuItem::with_id(
         app,
@@ -1485,7 +1485,7 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "tray_quit", "Quit Cutout", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray_quit", "Quit PhotoCraft Cutout", true, None::<&str>)?;
 
     let menu = Menu::with_items(app, &[&show, &sep1, &quick_mask, &quick_cutout, &sep2, &quit])?;
 

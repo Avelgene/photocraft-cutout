@@ -141,7 +141,7 @@ fn http_agent() -> ureq::Agent {
 fn explain(error: ureq::Error, what: &str) -> AppError {
     match error {
         ureq::Error::StatusCode(404) => AppError::Io(format!(
-            "{what} isn't published for this version of Cutout yet. Check your connection and try again later, or use the Full installer."
+            "{what} isn't published for this version of PhotoCraft Cutout yet. Check your connection and try again later, or use the Full installer."
         )),
         other => AppError::Io(format!("Couldn't download {what}: {other}")),
     }

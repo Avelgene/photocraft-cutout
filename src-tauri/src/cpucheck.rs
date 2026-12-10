@@ -35,9 +35,9 @@ pub fn describe_cpu() -> String {
     "[startup] cpu: not x86_64, AVX2 check skipped".to_string()
 }
 
-const UNSUPPORTED_TITLE: &str = "Cutout can't run on this computer";
+const UNSUPPORTED_TITLE: &str = "PhotoCraft Cutout can't run on this computer";
 
-const UNSUPPORTED_MESSAGE: &str = "Cutout's AI engine needs a processor with AVX2 support, and this computer's processor doesn't have it. This is typical of PCs made before about 2013\u{2013}2015.\n\nCutout can't remove backgrounds on this computer. It will run on any newer PC.";
+const UNSUPPORTED_MESSAGE: &str = "PhotoCraft Cutout's AI engine needs a processor with AVX2 support, and this computer's processor doesn't have it. This is typical of PCs made before about 2013\u{2013}2015.\n\nPhotoCraft Cutout can't remove backgrounds on this computer. It will run on any newer PC.";
 
 /// Tells the user, in a way that works for a GUI app with no console.
 #[cfg(windows)]

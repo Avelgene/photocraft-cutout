@@ -1,382 +1,137 @@
 # PhotoCraft Cutout
 
-Offline, model-agnostic AI background remover and companion plugin for [PhotoCraft](https://github.com/storytold/photocraft) — forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (MIT).
+Offline, model-agnostic AI background remover and companion plugin for [PhotoCraft](https://github.com/storytold/photocraft), forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (MIT).
 
-Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balanced`)**, **U²-Net (`Fast`)**, **LaMa Object Eraser**, and **any custom `.onnx` background-removal model** locally on Windows (DirectML GPU + CPU fallback), macOS, and Linux.
+Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balanced`)**, **U²-Net (`Fast`)**, **LaMa Object Eraser**, and **any custom `.onnx` background-removal model** locally on Windows (DirectML GPU + CPU fallback), macOS (Apple Silicon), and Linux — with no account, no cloud uploads, and no resolution limits.
+
+> **Important:** The PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) running in the background or system tray. They do not work standalone or with upstream Cutout, because the local PhotoCraft control bridge and menu-trigger watcher are specific to this build.
+
+---
 
 ## Setup & How to Use with PhotoCraft
 
 1. **Download & open PhotoCraft Cutout**
-   Grab the latest Windows installer (`PhotoCraft-Cutout_*_x64-setup.exe` Full or `x64-lite-setup.exe` Lite) or portable ZIP from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases), then launch **PhotoCraft Cutout**.
+   Download the latest Windows installer (`PhotoCraft-Cutout_*_x64-setup.exe` Full or `PhotoCraft-Cutout_*_x64-lite-setup.exe` Lite) or portable ZIP from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases), then open **PhotoCraft Cutout**.
 2. **Select your `photocraft.exe`**
-   Click the **PhotoCraft** pill in the top-right (or the gear icon → **Settings › PhotoCraft**), click **Choose `photocraft.exe`…**, and select your `photocraft.exe` executable.
-   *(If PhotoCraft is installed in a standard folder it will be auto-detected, and you can override it anytime with **Choose `photocraft.exe`…**.)*
-3. **Launch PhotoCraft from Cutout**
-   Click **Launch PhotoCraft** — Cutout automatically starts `photocraft.exe` with the local control bridge enabled and pairs securely over loopback (`127.0.0.1`).
-4. **Install the PhotoCraft menu plug-ins from the app**
+   Click the **PhotoCraft** status pill in the top-right (or the gear icon → **Settings › PhotoCraft**), click **Choose `photocraft.exe`…**, and select your `photocraft.exe` executable.
+   *(Standard PhotoCraft install folders are auto-detected, and you can change the path anytime.)*
+3. **Launch PhotoCraft from the app**
+   Click **Launch PhotoCraft** — PhotoCraft Cutout starts `photocraft.exe` with the local loopback control bridge enabled (`127.0.0.1`) and pairs automatically using HMAC-SHA256 challenge authentication.
+4. **Install the menu plug-ins from the app**
    Still under **Settings › PhotoCraft**, click **Install Menu Plug-ins (`.wasm`)**.
-   - When PhotoCraft is running and connected, Cutout registers all three plug-ins **live** into PhotoCraft's **Filter › Plug-ins** menu (and auto-registers them on future connections when **Auto-register menu plug-ins** is checked).
-   - You can also click **Save to folder…** to write `cutout-mask.wasm`, `cutout-layer.wasm`, and `cutout-editor.wasm` to any custom directory and point PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** there.
-5. **Choose any AI model & run from PhotoCraft**
-   Select your active model in Cutout's model dropdown (e.g. **Best+ (BiRefNet Full)**, **Best**, **Balanced**, **Fast**, or import your own `.onnx` model under **Settings › Models**). Then in PhotoCraft open **Filter › Plug-ins** and run:
-   - **Cutout: Mask** — 1-click removes the background on the active layer using your selected Cutout model and applies a **non-destructive Layer Mask**.
+   - While PhotoCraft is connected, all three plug-ins are registered **live** into PhotoCraft's **Filter › Plug-ins** menu (and auto-registered on future launches when **Auto-register menu plug-ins** is enabled).
+   - Alternatively, click **Save to folder…** to write `cutout-mask.wasm`, `cutout-layer.wasm`, and `cutout-editor.wasm` to any folder and point PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** to it.
+5. **Choose any model & run directly in PhotoCraft**
+   Pick your active AI model in PhotoCraft Cutout's model dropdown (**Best+ / BiRefNet Full**, **Best**, **Balanced**, **Fast**, or any custom `.onnx` model added under **Settings › Models**). Then open **Filter › Plug-ins** in PhotoCraft and click:
+   - **Cutout: Mask** — 1-click removes the background on the active layer using your active PhotoCraft Cutout model and applies a **non-destructive Layer Mask**.
    - **Cutout: Cutout Layer** — 1-click creates a **new transparent cutout layer** directly above the active layer.
-   - **Cutout: Open in Editor** — pulls the active layer into Cutout's editor so you can switch models, refine with the **touch-up brush**, adjust **edge softness / shrink-grow / defringe**, or use the **Object Eraser**, then click **Apply as Mask** or **Apply as Cutout**.
+   - **Cutout: Open in Editor** — pulls the active layer into PhotoCraft Cutout's editor so you can switch models, paint with the **touch-up brush**, refine **edge softness / shrink-grow / defringe**, or use the **Object Eraser**, then click **Apply as Mask** or **Apply as Cutout**.
 
-> **Tip:** Closing PhotoCraft Cutout minimizes it to the Windows system tray (configurable under **Settings › PhotoCraft**) so PhotoCraft's **Filter › Plug-ins › Cutout: …** menu entries keep working in the background.
-
-### Releasing Windows `.exe` Builds on GitHub
-
-Push a version tag (for example `git tag v2.3.3 && git push origin v2.3.3`) or run **Actions › Build installers › Run workflow** to build and attach:
-- Windows NSIS installers (`Full` + `Lite` `.exe`)
-- Windows portable ZIPs (`Full` + `Lite`)
-- PhotoCraft ABI v1 `.wasm` menu trigger plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`)
-- Model assets & SHA-256 `models-manifest.json` for on-demand Lite downloads
+> **Tip:** Closing PhotoCraft Cutout minimizes it to the Windows system tray by default (configurable in **Settings › PhotoCraft**) so PhotoCraft's **Filter › Plug-ins › Cutout: …** items stay ready in one click.
 
 ---
 
-## Upstream Cutout Features
-
-Remove image backgrounds on your own computer. No account, no upload, no
-subscription, no resolution limit. Everything runs offline.
-
-**Upstream Cutout:** https://github.com/gserect-gif/cutout-app
-
-## Demo
-
-![Cutout screenshot](docs/screenshot.png)
-
-## New in 2.3.0
-
-<!-- Screenshots: only the newest "New in" section has them. When a new version is
-     released, take the screenshots out of the older sections so this page stays
-     short. The image files stay in docs/. -->
-
-### Object eraser
-
-Press **Erase object**, paint over something in the photo (a person, a sign,
-a stain) and press **Erase it**. Cutout removes it and fills the gap so the
-photo still looks whole. You can erase several things, undo, and then remove
-the background of the edited photo. It uses the LaMa model, which runs on the
-CPU and works on the area around what you painted, so the rest of the photo
-stays exactly as it was, at full resolution. The Full installer includes the
-model; with Lite, macOS and Linux you download it once in **Settings >
-Models**.
-
-![The Erase object button](docs/screenshot-erase-button.png)
-
-![The eraser's brush bar: size, Undo and Erase it](docs/screenshot-erase.png)
-
-![A lamp post removed from the photo with the object eraser](docs/screenshot-erase-result.png)
-
-### Batch contact sheet
-
-After a batch finishes, switch from **List** to **Contact sheet** to see every
-finished cutout at a glance. Flip the backdrop between checkerboard, light and
-dark to spot bad edges without opening each file. Click a cutout to flag it,
-then press **Touch up flagged** to open only those images, one after another,
-in the touch-up brush. Export All uses the touched-up results.
-
-![The batch contact sheet with the checkerboard, light and dark backdrops](docs/screenshot-contact-sheet.png)
-
-![A flagged image open in the touch-up brush](docs/screenshot-contact-sheet-touchup.png)
-
-### File names and presets
-
-Export options has a new **File name** pattern: `{name}` is the original file
-name and `{n}` is the number in a batch, for example `{name}-cutout` or
-`product-{n}`. It is saved with your presets.
-
-### Low-memory mode and a lighter app
-
-**Settings > Memory and speed** adds **Low-memory mode** (Auto turns it on
-below about 10 GB of RAM) and **Processing resolution** (Full or Reduced).
-Low-memory mode starts on the lighter Balanced model, marks the models that
-use a lot of memory, frees the model after a minute without use, and runs the
-AI at a reduced size. Reduced runs the AI at about 75% of a model's size: less
-memory and faster, but very fine detail such as hair can come out a little
-rougher. In every mode only one model stays in memory (the others are freed
-when you switch, and the loaded one after five idle minutes), a batch frees
-the cached photo when it starts, and on Windows Cutout runs at a lower
-priority while a cutout is made so the rest of the PC stays responsive.
-
-### Portable version
-
-The release also has Windows **portable ZIPs** (Full and Lite): unzip anywhere
-and run `Cutout.exe`, no installer. Settings and downloaded models are still
-kept in your AppData folder.
-
-### Which GPU ran it
-
-The status line after a cutout now ends with **CPU** or **GPU (DirectML)**, and
-**Settings > GPU acceleration** shows the reason when the GPU couldn't be used.
-
-## New in 2.2.0
-
-### Custom themes
-
-**Settings > Custom themes** lets you pick a built-in theme (Midnight Blue,
-Forest, Sunset, Paper, Rose), or press **Customize** to make your own:
-accent, background, panel and text colors, plus an optional background
-picture with blur, dimming and see-through panels, and a fit option (fill,
-fit inside or tile). Save a theme under a name, switch between saved themes,
-and **Export** / **Import** a theme as a single `.cutouttheme` file (the
-picture travels inside it). Pictures are copied into Cutout's own data folder.
-Picking Dark, Light or System switches a custom theme off again.
-
-### Subject position
-
-When a size preset is chosen (Export options > Size), a new **Subject
-position** section lets you change the subject's size, the padding around it,
-and move it left, right, up or down. You can also drag the cutout in the
-Result preview to move it.
-
-### Lite installer
-
-The release has two Windows installers. **Full** contains every model and
-works offline. **Lite** is much smaller and contains only the Fast model; the
-other models (Balanced, Best, Best+) are downloaded when you click Download in
-**Settings > Models** (or choose **More models...** in the model list). Each
-download is checked against a checksum before it is used, and you can remove
-it again. Cutout only goes online when you click Download.
-
-### Linux GPU acceleration (experimental)
-
-Linux can now use the GPU through WebGPU. It is experimental: **Auto still
-uses the CPU on Linux**, and you switch it on in Settings > GPU acceleration.
-It needs working Vulkan graphics drivers. If the GPU can't be used, Cutout
-falls back to the CPU.
-
-Also fixed: the Linux AppImage showed a blank window on newer distributions
-(Fedora 44 with a recent Mesa). Thanks to Voicedrew11 for finding the cause.
-
-## New in 2.1.0
-
-### GPU acceleration: Auto, On or Off
-
-Open **Settings > GPU acceleration**.
-
-- **Auto** (the default) uses your graphics card only when it is a dedicated
-  one, meaning a separate card with its own memory. Graphics built into the
-  processor stay off, because they were slower than the CPU in our test:
-  about 81 seconds versus 22 seconds for one image on a PC with integrated
-  Ryzen graphics.
-- **On** always tries the GPU. **Off** always uses the CPU. Both override Auto.
-- If the GPU can't run a model, Cutout switches to the CPU by itself, so
-  nothing breaks. The Settings screen tells you what Auto decided.
-
-Windows uses DirectML, which works with NVIDIA, AMD and Intel graphics. We
-have only been able to test it on integrated graphics so far, not on a
-dedicated card. GPU support on macOS is experimental and untested; on Apple
-Silicon Macs the graphics are built into the chip, so Auto uses the CPU
-there. Linux uses the CPU in this version (2.2.0 adds experimental Linux GPU
-support, see above).
-
-### Check for updates
-
-**Settings > Updates > Check for updates** tells you if a newer version is
-available and opens the download page. Cutout only connects to GitHub when you
-click that button, never by itself.
-
-## Community
-
-Encounter any bugs, technical problems or have some feedback? Join the
-Discord server: https://discord.gg/BZK6sst4KX
-
-You can also open an issue: https://github.com/gserect-gif/cutout-app/issues
-
-Reddit community: https://www.reddit.com/r/CutOutApp/
-
-## Support
-
-Cutout is free and open source, and it stays that way: no ads, no
-subscription, no paywalls. If you want to say thanks, you can buy me a coffee:
-https://buymeacoffee.com/gserectgif . Donations are optional and everyone gets
-the same app.
-
 ## Features
 
-- Drag and drop, browse, or paste an image (PNG, JPG, WebP, BMP, TIFF, GIF)
-- Batch mode: pick several images or a whole folder (subfolders included) and
-  export everything at once
-- Four built-in AI models, from fast to best quality (see below), plus your
-  own: import any compatible ONNX model and give it a name and description
-- Output keeps the original resolution. Export as PNG, JPG or WebP
-- Backgrounds: transparent, any solid color (color wheel, hex field, or an
-  eyedropper that picks a color from anywhere on screen), a two-color
-  gradient with an angle, a picture of your choice, or a blurred copy of your
-  own photo
-- Edge controls: a softness slider (sharper or softer), shrink or grow the
-  cutout's edge, and color defringe to remove leftover halos
-- Sticker outline with a color and width, and a soft drop shadow
-- Brightness, contrast and saturation, flip and rotate
-- Size presets (square, portrait, story, thumbnail, ID photo, profile
-  picture, banner) or your own custom width and height, and auto-crop to trim
-  the empty space around the subject
-- Saved presets: name a whole look and bring it back with one click
-- Touch-up brush to restore or erase parts the AI got wrong, with undo and
-  redo
-- Before/after compare slider
-- Paste an image with Ctrl+V, copy the finished cutout to the clipboard, or
-  drag it straight out of the window into another app
-- Live preview: the Result pane shows every setting before you export
-- Remembers its window size and position
-- Zoom and pan the preview, Dark / Light / System theme, custom themes with
-  your own colors and background picture
-- Move and resize the subject on a size preset's canvas (or drag it)
-- Full and Lite Windows installers; Lite downloads the bigger models on demand
-- Cancel any run at any time (Esc works too)
-- GPU acceleration that picks itself: Auto uses a dedicated graphics card and
-  skips integrated graphics, with manual On and Off
-- Check for updates button (only connects to GitHub when you click it)
-- Object eraser: paint over something in the photo and Cutout removes it and
-  fills the gap
-- Batch contact sheet with a checkerboard, light or dark backdrop, flagging of
-  bad edges and a touch-up pass over only the flagged images
-- File name patterns for exports, saved with presets
-- Low-memory mode and a processing resolution setting for PCs with little RAM
-- Portable Windows ZIPs (no installer)
+- **PhotoCraft Companion & Menu Plug-ins:** 1-click **Layer Mask**, **Cutout Layer**, and **Open in Editor** actions inside PhotoCraft (`Filter › Plug-ins`), plus **Pull Active Layer**, **Quick Mask**, and **Quick Cutout** buttons on the home screen.
+- **Model-Agnostic AI Engine:** Built-in BiRefNet Full (`Best+`), BiRefNet Lite (`Best`), IS-Net (`Balanced`), U²-Net (`Fast`), plus custom `.onnx` background-removal models imported in **Settings › Models**.
+- **Object Eraser (LaMa):** Paint over unwanted objects in a photo and click **Erase it** to remove them locally before cutting out or saving.
+- **Refinement & Compositing:** Touch-up brush (restore/erase with undo/redo), before/after compare slider, edge softness, edge shrink/grow, color defringe (halo removal), drop shadow, sticker outline, brightness/contrast/saturation, flip/rotate, auto-crop, size presets, and reusable export presets with `{name}` / `{n}` filename templates.
+- **Background Replacements:** Transparent, solid color (wheel, hex, eyedropper), two-color angled gradient, custom image, or blurred copy of the original photo.
+- **Batch Mode & Contact Sheet:** Drop multiple files or a folder, inspect every cutout in a checkerboard/light/dark contact sheet, flag edges for touch-up, and export all at once.
+- **Hardware & Memory Controls:** Dedicated GPU acceleration via DirectML on Windows (and experimental WebGPU on Linux) under **Settings › Performance**, plus **Low-memory mode** and **Processing resolution** (`Full` / `Reduced`) for lower-RAM PCs.
+- **Custom Themes:** Dark, Light, System, built-in themes, and a theme customizer with `.cutouttheme` import/export under **Settings › Appearance**.
 
-## Install (Windows)
-
-1. Download `Cutout_x.y.z_x64-setup.exe` (Full, works offline) or
-   `Cutout_x.y.z_x64-lite-setup.exe` (Lite, small, downloads models on
-   demand) from the Releases page.
-2. Run it.
-
-Prefer no installer? Download `Cutout_x.y.z_x64_portable.zip` (Full) or
-`Cutout_x.y.z_x64_portable-lite.zip` (Lite), unzip it anywhere and run
-`Cutout.exe`. It needs the Microsoft WebView2 runtime, which Windows 11 and
-most Windows 10 PCs already have.
-
-**Windows may show a blue "Windows protected your PC" (SmartScreen) warning.**
-This appears for any new app that isn't code-signed with a paid certificate,
-and Cutout isn't signed yet. It doesn't mean anything is wrong with the file.
-To continue, click **More info**, then **Run anyway**. You only need to do
-this once.
-
-## System requirements
-
-- Windows 10 or 11, 64-bit
-- A processor with **AVX2** support. This covers most PCs made since about
-  2013-2015. Older CPUs (for example AMD A-series "Kaveri" chips and Intel
-  Sandy/Ivy Bridge) can't run the AI engine, and Cutout will tell you so when
-  it starts.
-- 8 GB of RAM or more recommended. The Best models briefly use several GB
-  while processing an image. With less memory, **Low-memory mode** (Settings >
-  Memory and speed) uses a lighter default and a smaller processing size.
-- No GPU needed. Cutout runs on the CPU. If you have a dedicated graphics
-  card, the Auto setting uses it for a speedup (see "New in 2.1.0").
+---
 
 ## Models
 
-| Name | Speed | Notes |
+| Name | Model | Speed | Best For |
+| --- | --- | --- | --- |
+| **Fast** | U²-Net-P (`u2netp.onnx`) | Quickest | Simple subjects & quick checks |
+| **Balanced** | IS-Net (`isnet-general-use.onnx`) | Fast | Everyday default |
+| **Best** | BiRefNet Lite (`model.onnx`) | Slower | Fine detail such as hair |
+| **Best+** | BiRefNet Full FP16 (`model_fp16.onnx`) | Slowest | Sharpest cutouts & final exports |
+
+The **Object Eraser** uses LaMa (`lama_fp32.onnx`), included in the Full Windows build and downloadable on demand in **Settings › Models** for Lite, macOS, and Linux builds.
+
+### Adding Your Own `.onnx` Models
+
+Open **Settings › Models**, click **Choose `.onnx` file…**, enter a name and description, pick the architecture style and square input size, and click **Add model**:
+
+| Style | Typical Input Size | Examples |
 | --- | --- | --- |
-| Fast | quickest | Good for simple subjects and quick checks |
-| Balanced | fast | Good everyday default |
-| Best | slower | Fine detail such as hair |
-| Best+ | slowest | Sharpest results, best for final exports |
+| **BiRefNet style** | `1024` | BiRefNet variants |
+| **IS-Net style** | `1024` | `isnet-general-use`, `isnet-anime` |
+| **U2-Net style** | `320` | `u2netp`, `u2net_human_seg`, `silueta` |
 
-Licenses and credits for each model are in `THIRD_PARTY_NOTICES.md`.
+Imported models are copied into PhotoCraft Cutout's local data folder and appear in the model dropdown alongside the built-in models. Whenever you select a custom model, PhotoCraft's **Cutout: Mask** and **Cutout: Cutout Layer** menu plug-ins automatically use it too.
 
-The **Object eraser** uses a separate model, LaMa (`lama_fp32.onnx`), which is
-not in the table above because it doesn't cut out backgrounds. It runs on the
-CPU, and it is included in the Full installer and a download for everything
-else (Settings > Models).
+---
 
-### Your own models
+## Installation
 
-Open **Settings > Custom models**, choose a `.onnx` file, give it a name and a
-description, pick the model type and its input size, and click **Add model**.
-It then appears in the model list next to the built-in ones, and the
-description shows when you hover it.
+### Windows (Recommended)
+1. Download an installer from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases):
+   - **Full installer:** `PhotoCraft-Cutout_x.y.z_x64-setup.exe` — bundles all 4 background-removal models + LaMa Object Eraser for immediate offline use.
+   - **Lite installer:** `PhotoCraft-Cutout_x.y.z_x64-lite-setup.exe` — small download bundling `Fast`; download `Balanced`, `Best`, `Best+`, or the Object Eraser anytime under **Settings › Models** (SHA-256 verified).
+2. Or download a **portable ZIP** (`PhotoCraft-Cutout_x.y.z_x64_portable.zip` or `portable-lite.zip`), unzip anywhere, and run `PhotoCraft-Cutout.exe`. *(Requires Microsoft WebView2, preinstalled on Windows 11 and most Windows 10 PCs.)*
 
-The model must take a single RGB image and return a single-channel mask the
-same size as its input. Pick the type it was trained like:
+> **Windows SmartScreen:** Because this open-source app is not code-signed with a paid certificate, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway** on first launch.
 
-| Type | Input size | Examples |
-| --- | --- | --- |
-| BiRefNet style | 1024 | BiRefNet models |
-| IS-Net style | 1024 | `isnet-general-use`, `isnet-anime` |
-| U2-Net style | 320 | `u2netp`, `u2net_human_seg`, `silueta` |
-
-A wrong type or input size gives bad cutouts or an error. Imported models are
-copied into Cutout's own data folder, so you can delete the original file.
-You are responsible for the license of any model you add.
-
-## Privacy
-
-Cutout never connects to the internet to process images. Your pictures stay
-on your computer. The only times Cutout connects to anything are when you
-click **Check for updates** in Settings, which asks GitHub for the latest
-version number, and when you click **Download** for a model (Lite installer),
-which fetches it from this version's GitHub release. (The Windows installer
-may download Microsoft's WebView2 component if your PC doesn't already have
-it.)
-
-## Troubleshooting
-
-Cutout writes a small log to `%TEMP%\cutout-perf.log` each time it starts.
-If something goes wrong, attach that file when you report the problem.
-
-## Build from source
-
-You need Node.js (LTS), Rust, and on Windows the Microsoft C++ Build Tools
-("Desktop development with C++"). WebView2 is preinstalled on Windows 11.
-
-1. The AI models are not stored in git. Put these four files in `models/` (and
-   the optional fifth, `lama_fp32.onnx`, if you want the object eraser):
-
-   | File | Download |
-   | --- | --- |
-   | `model.onnx` | https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx |
-   | `model_fp16.onnx` | https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx |
-   | `isnet-general-use.onnx` | https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx |
-   | `u2netp.onnx` | https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx |
-   | `lama_fp32.onnx` (optional, object eraser) | https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx |
-
-2. Install dependencies: `npm install`
-3. Run in development: `npm run tauri dev` (the first build takes a while)
-4. Build the installer: `npm run tauri build`
-
-On Windows the installer is written to
-`src-tauri/target/release/bundle/nsis/`.
-
-## Install (macOS, Apple Silicon)
-
-Download the `.dmg`, open it and drag Cutout to Applications. Intel Macs are
-not supported, because the AI engine has no Intel-Mac version.
-
-Cutout isn't notarized by Apple, so macOS blocks the first launch. To open
-it anyway: try to open Cutout once, then go to **System Settings > Privacy &
-Security**, scroll down and click **Open Anyway**. If macOS says the app is
-"damaged", run this once in Terminal and try again:
-
+### macOS (Apple Silicon)
+Download the `.dmg` from Releases, open it, and drag **PhotoCraft Cutout** to **Applications**. *(Intel Macs are not supported by the prebuilt ONNX Runtime binary.)* If macOS blocks the unsigned app on first launch, allow it under **System Settings › Privacy & Security → Open Anyway**, or run:
 ```bash
-xattr -cr /Applications/Cutout.app
+xattr -cr "/Applications/PhotoCraft Cutout.app"
 ```
 
-## Install (Linux, x86_64)
+### Linux (`x86_64`)
+- **Debian / Ubuntu (24.04+):** `sudo apt install ./PhotoCraft-Cutout_x.y.z_amd64.deb`
+- **AppImage:** `chmod +x PhotoCraft-Cutout_*.AppImage && ./PhotoCraft-Cutout_*.AppImage`
 
-- **Debian / Ubuntu:** `sudo apt install ./Cutout_x.y.z_amd64.deb`
-- **Any distro:** download the `.AppImage`, run `chmod +x Cutout_*.AppImage`,
-  then double-click it or run it from a terminal.
+---
 
-Needs Ubuntu 24.04 or newer (or a distro with an equally new system
-libraries) and a processor
-with AVX2. On Linux, if the AVX2 check fails Cutout can only print a message
-to the terminal, so launch it from a terminal if it won't start.
+## System Requirements & Privacy
 
-The macOS and Linux builds are new and have had less testing than Windows.
+- **OS:** Windows 10/11 (64-bit), macOS (Apple Silicon), or Linux `x86_64` (Ubuntu 24.04+ or equivalent).
+- **CPU:** 64-bit processor with **AVX2** support (most PCs from ~2013–2015 onward).
+- **RAM:** 8 GB+ recommended (`Best+` / BiRefNet Full uses several GB while running; enable **Low-memory mode** under **Settings › Performance** on lower-RAM systems).
+- **GPU:** Optional — **Auto** under **Settings › Performance** uses a dedicated GPU (DirectML on Windows) and falls back to CPU automatically if needed.
+- **100% Offline Processing:** Images never leave your machine. PhotoCraft Cutout only accesses the internet when you explicitly click **Download** under **Settings › Models** (Lite builds) or **Check for updates** under **Settings › Appearance**.
+- **Troubleshooting:** Startup and performance logs are written to `%TEMP%\cutout-perf.log`. Attach it when opening an issue on [GitHub Issues](https://github.com/Avelgene/photocraft-cutout/issues).
 
-## Build the installers with GitHub Actions
+---
 
-`.github/workflows/build.yml` builds Windows, macOS and Linux installers on
-GitHub's servers. Run it from the Actions tab (**Build installers > Run
-workflow**) and download the installers from the run page, or push a tag such
-as `v2.3.0` to get a draft Release with all three attached.
+## Build from Source & Releases
 
-## License
+Requires **Node.js (LTS)**, **Rust** (with `rustup target add wasm32-unknown-unknown`), and on Windows the **Microsoft C++ Build Tools** (*Desktop development with C++*).
 
-Cutout is MIT licensed (see `LICENSE`). Bundled models and libraries have
-their own licenses, listed in `THIRD_PARTY_NOTICES.md`.
+1. Place the ONNX models in `models/` (gitignored):
+   - `model.onnx` — [BiRefNet Lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx)
+   - `model_fp16.onnx` — [BiRefNet Full FP16](https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx)
+   - `isnet-general-use.onnx` — [IS-Net](https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx)
+   - `u2netp.onnx` — [U²-Net-P](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx)
+   - `lama_fp32.onnx` *(optional, Object Eraser)* — [LaMa](https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx)
+2. Build the PhotoCraft `.wasm` menu plug-ins and app:
+   ```bash
+   npm install
+   bash scripts/build-wasm-plugins.sh   # or .\scripts\build-wasm-plugins.ps1 on Windows
+   npm run tauri build
+   ```
+   On Windows you can also run `.\setup-and-build.ps1` to download the models, build the `.wasm` plug-ins, and build the NSIS installer automatically.
+
+### Automated GitHub Actions Releases
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds and attaches all release assets automatically when you push a `v*` tag or trigger **Actions › Build installers › Run workflow**:
+- Windows NSIS installers (`Full` + `Lite` `.exe`) & portable ZIPs (`Full` + `Lite`)
+- PhotoCraft ABI v1 `.wasm` menu trigger plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm` + ZIP)
+- On-demand Lite model assets + SHA-256 `models-manifest.json`
+- macOS Apple Silicon `.dmg` and Linux `.deb` / `.AppImage`
+
+---
+
+## License & Credits
+
+- **License:** MIT — see [`LICENSE`](LICENSE). Third-party model and library licenses are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- **Upstream Cutout:** Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app).
+- **PhotoCraft:** Companion integration built for [storytold/photocraft](https://github.com/storytold/photocraft).
+- **Issues & Feedback:** Please open issues for this PhotoCraft integration at [Avelgene/photocraft-cutout/issues](https://github.com/Avelgene/photocraft-cutout/issues).

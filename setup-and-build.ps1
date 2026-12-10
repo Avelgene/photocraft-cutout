@@ -1,20 +1,27 @@
-# Run this from inside the bgremover project folder in PowerShell.
-# It downloads the AI model (if not already present) and builds the
-# production Windows installer in one go.
+# Run this from the PhotoCraft Cutout repository root in PowerShell.
+# It downloads the required ONNX models (if missing), builds the PhotoCraft
+# .wasm menu plug-ins, and builds the Windows NSIS installer.
 
 $ErrorActionPreference = "Stop"
 
 $modelDir = "models"
-$modelPath = Join-Path $modelDir "model.onnx"
+New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
 
-if (-not (Test-Path $modelPath)) {
-    Write-Host "Downloading AI model (224MB, one-time)..." -ForegroundColor Cyan
-    New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
-    $url = "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx"
-    Invoke-WebRequest -Uri $url -OutFile $modelPath
-    Write-Host "Model downloaded." -ForegroundColor Green
-} else {
-    Write-Host "Model already present, skipping download." -ForegroundColor Green
+$models = @(
+    @{ file = "u2netp.onnx";            url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx" },
+    @{ file = "isnet-general-use.onnx"; url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx" },
+    @{ file = "model.onnx";             url = "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx" },
+    @{ file = "model_fp16.onnx";        url = "https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx" }
+)
+
+foreach ($m in $models) {
+    $dest = Join-Path $modelDir $m.file
+    if (-not (Test-Path $dest)) {
+        Write-Host "Downloading $($m.file)..." -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $m.url -OutFile $dest
+    } else {
+        Write-Host "$($m.file) already present, skipping." -ForegroundColor DarkGray
+    }
 }
 
 Write-Host "Installing frontend dependencies..." -ForegroundColor Cyan
@@ -23,10 +30,9 @@ npm install
 Write-Host "Building PhotoCraft WASM menu trigger plug-ins..." -ForegroundColor Cyan
 & "$PSScriptRoot\scripts\build-wasm-plugins.ps1"
 
-Write-Host "Building production app (this compiles Rust from scratch if it's the first build - can take 5-15 minutes)..." -ForegroundColor Cyan
-npm run tauri build
+Write-Host "Building PhotoCraft Cutout Windows installer (first Rust build may take 5-15 minutes)..." -ForegroundColor Cyan
+npm run tauri build -- --bundles nsis
 
 Write-Host ""
-Write-Host "Done. Look for your installer here:" -ForegroundColor Green
-Write-Host "  src-tauri\target\release\bundle\msi\*.msi"
+Write-Host "Done. Installer written to:" -ForegroundColor Green
 Write-Host "  src-tauri\target\release\bundle\nsis\*-setup.exe"
