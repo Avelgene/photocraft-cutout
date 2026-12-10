@@ -73,7 +73,10 @@
 
             <div class="settings-card">
               <div class="settings-card-head">
-                <span class="settings-section-title"><span class="settings-step-badge">2</span>Install Menu Plug-ins (Filter &rsaquo; Plug-ins)</span>
+                <div class="settings-title-group">
+                  <span class="settings-section-title"><span class="settings-step-badge">2</span>Menu Plug-ins (Filter &rsaquo; Plug-ins)</span>
+                  <span id="pcPluginBadge" class="pc-plugin-badge not_installed">Not installed</span>
+                </div>
                 <div class="settings-inline-actions">
                   <button id="pcInstallPluginsBtn" class="btn btn-ghost btn-small">Install Menu Plug-ins (.wasm)</button>
                   <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to folder&hellip;</button>
@@ -300,6 +303,7 @@
             <div class="pc-drop-actions">
               <button id="pcDropChooseBtn" class="btn btn-ghost btn-small hidden" title="Choose your photocraft.exe executable">Select photocraft.exe&hellip;</button>
               <button id="pcDropLaunchBtn" class="btn btn-ghost btn-small">Launch PhotoCraft</button>
+              <button id="pcDropInstallPluginsBtn" class="btn btn-ghost btn-small hidden" title="Install or update the PhotoCraft Cutout menu plug-ins (.wasm)">Install Plug-ins</button>
               <button id="pcDropPullBtn" class="btn btn-ghost btn-small hidden" title="Load the active PhotoCraft layer into PhotoCraft Cutout">Pull Active Layer</button>
               <button id="pcDropQuickMaskBtn" class="btn btn-primary btn-small hidden" title="Remove background with the active model and apply as a non-destructive Layer Mask in PhotoCraft">Quick Mask</button>
               <button id="pcDropQuickCutoutBtn" class="btn btn-ghost btn-small hidden" title="Remove background with the active model and create a new transparent Cutout Layer in PhotoCraft">Quick Cutout</button>

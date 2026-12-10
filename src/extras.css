@@ -499,6 +499,39 @@
   scrollbar-width: thin;
 }
 
+.settings-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-plugin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  background: rgba(127, 127, 127, 0.14);
+  color: var(--text-1);
+}
+
+.pc-plugin-badge.installed {
+  border-color: rgba(52, 199, 89, 0.45);
+  background: rgba(52, 199, 89, 0.16);
+  color: #34c759;
+}
+
+.pc-plugin-badge.update_available {
+  border-color: rgba(255, 159, 10, 0.5);
+  background: rgba(255, 159, 10, 0.16);
+  color: #ff9f0a;
+}
+
+
 
 
 

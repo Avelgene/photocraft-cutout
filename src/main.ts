@@ -4312,6 +4312,15 @@ zoomResetBtn.addEventListener("click", () => resetZoom());
 
 // ---------- PhotoCraft integration (model-agnostic) ----------
 
+interface PluginInstallStatus {
+  state: "not_installed" | "update_available" | "installed";
+  installedCount: number;
+  totalCount: number;
+  outdatedCount: number;
+  liveRegistered: boolean;
+  installedFolder: string | null;
+}
+
 interface PhotoCraftStatus {
   state: "connected" | "auth_required" | "offline";
   port: number | null;
@@ -4323,12 +4332,14 @@ interface PhotoCraftStatus {
   activeLayerName: string | null;
   exeFound: boolean;
   exePath: string | null;
+  plugins: PluginInstallStatus;
 }
 
 interface PhotoCraftConfig {
   exePath: string | null;
   port: number;
   tokenFile: string | null;
+  pluginsDir: string | null;
   minimizeToTray: boolean;
   hideSourceOnCutout: boolean;
   autoInstallMenuPlugins: boolean;
@@ -4362,7 +4373,18 @@ interface PluginInstallReport {
   folder: string;
   files: string[];
   liveInstalled: boolean;
+  action: "installed" | "updated" | "reinstalled";
+  plugins: PluginInstallStatus;
 }
+
+const DEFAULT_PLUGIN_STATUS: PluginInstallStatus = {
+  state: "not_installed",
+  installedCount: 0,
+  totalCount: 3,
+  outdatedCount: 0,
+  liveRegistered: false,
+  installedFolder: null,
+};
 
 const pcStatusPill = document.getElementById("pcStatusPill") as HTMLButtonElement;
 const pcStatusPillText = document.getElementById("pcStatusPillText") as HTMLElement;
@@ -4370,6 +4392,7 @@ const pcSettingsStatus = document.getElementById("pcSettingsStatus") as HTMLElem
 const pcLaunchBtn = document.getElementById("pcLaunchBtn") as HTMLButtonElement;
 const pcChooseExeBtn = document.getElementById("pcChooseExeBtn") as HTMLButtonElement;
 const pcExePathLabel = document.getElementById("pcExePathLabel") as HTMLElement;
+const pcPluginBadge = document.getElementById("pcPluginBadge") as HTMLElement;
 const pcInstallPluginsBtn = document.getElementById("pcInstallPluginsBtn") as HTMLButtonElement;
 const pcInstallPluginsDirBtn = document.getElementById("pcInstallPluginsDirBtn") as HTMLButtonElement;
 const pcPluginInstallHint = document.getElementById("pcPluginInstallHint") as HTMLElement;
@@ -4382,6 +4405,7 @@ const pcReconnectBtn = document.getElementById("pcReconnectBtn") as HTMLButtonEl
 const pcDropLabel = document.getElementById("pcDropLabel") as HTMLElement;
 const pcDropChooseBtn = document.getElementById("pcDropChooseBtn") as HTMLButtonElement;
 const pcDropLaunchBtn = document.getElementById("pcDropLaunchBtn") as HTMLButtonElement;
+const pcDropInstallPluginsBtn = document.getElementById("pcDropInstallPluginsBtn") as HTMLButtonElement;
 const pcDropPullBtn = document.getElementById("pcDropPullBtn") as HTMLButtonElement;
 const pcDropQuickMaskBtn = document.getElementById("pcDropQuickMaskBtn") as HTMLButtonElement;
 const pcDropQuickCutoutBtn = document.getElementById("pcDropQuickCutoutBtn") as HTMLButtonElement;
@@ -4400,11 +4424,13 @@ let pcStatus: PhotoCraftStatus = {
   activeLayerName: null,
   exeFound: false,
   exePath: null,
+  plugins: { ...DEFAULT_PLUGIN_STATUS },
 };
 let pcConfig: PhotoCraftConfig = {
   exePath: null,
   port: 18492,
   tokenFile: null,
+  pluginsDir: null,
   minimizeToTray: true,
   hideSourceOnCutout: true,
   autoInstallMenuPlugins: true,
@@ -4433,8 +4459,48 @@ function syncPhotoCraftApplyButtons(hasResult: boolean) {
   pcApplyCutoutBtn.disabled = !canApply;
 }
 
+function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean) {
+  const p = plugins ?? DEFAULT_PLUGIN_STATUS;
+  pcPluginBadge.classList.remove("not_installed", "update_available", "installed");
+  pcPluginBadge.classList.add(p.state);
+
+  if (p.state === "installed") {
+    pcPluginBadge.textContent = p.liveRegistered ? "Installed · Live" : "Installed";
+    pcInstallPluginsBtn.textContent = "Reinstall Menu Plug-ins";
+    pcInstallPluginsBtn.classList.remove("btn-primary");
+    pcInstallPluginsBtn.classList.add("btn-ghost");
+    const loc = p.installedFolder
+      ? `Found in ${p.installedFolder}${p.liveRegistered ? " and registered live in PhotoCraft" : ""}.`
+      : "Registered live in PhotoCraft under Filter › Plug-ins.";
+    pcPluginInstallHint.textContent = `All ${p.totalCount} menu plug-ins are up to date. ${loc} Requires this build of PhotoCraft Cutout running — click Reinstall anytime to refresh.`;
+  } else if (p.state === "update_available") {
+    pcPluginBadge.textContent = "Update available";
+    pcInstallPluginsBtn.textContent = "Update Menu Plug-ins";
+    pcInstallPluginsBtn.classList.remove("btn-ghost");
+    pcInstallPluginsBtn.classList.add("btn-primary");
+    const detail =
+      p.outdatedCount > 0
+        ? `${p.outdatedCount} of ${p.totalCount} plug-ins differ from this build`
+        : `${p.installedCount} of ${p.totalCount} plug-ins installed`;
+    const loc = p.installedFolder ? ` in ${p.installedFolder}` : "";
+    pcPluginInstallHint.textContent = `Update available (${detail}${loc}). Click Update Menu Plug-ins to refresh PhotoCraft with this build's .wasm plug-ins.`;
+  } else {
+    pcPluginBadge.textContent = "Not installed";
+    pcInstallPluginsBtn.textContent = "Install Menu Plug-ins (.wasm)";
+    pcInstallPluginsBtn.classList.toggle("btn-primary", connected);
+    pcInstallPluginsBtn.classList.toggle("btn-ghost", !connected);
+    pcPluginInstallHint.textContent =
+      "Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter › Plug-ins. Requires this build of PhotoCraft Cutout running and uses whichever model is selected.";
+  }
+
+  const showDropPluginBtn = connected && p.state !== "installed";
+  pcDropInstallPluginsBtn.classList.toggle("hidden", !showDropPluginBtn);
+  pcDropInstallPluginsBtn.textContent = p.state === "update_available" ? "Update Plug-ins" : "Install Plug-ins";
+  pcDropInstallPluginsBtn.disabled = pcBusy;
+}
+
 function renderPhotoCraftStatus(status: PhotoCraftStatus) {
-  pcStatus = status;
+  pcStatus = { ...status, plugins: status.plugins ?? { ...DEFAULT_PLUGIN_STATUS } };
   pcStatusPill.classList.remove("connected", "auth_required", "offline");
   pcStatusPill.classList.add(status.state);
 
@@ -4488,6 +4554,7 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
     pcExePathLabel.title = "";
   }
 
+  renderPhotoCraftPluginStatus(pcStatus.plugins, connected);
   syncPhotoCraftApplyButtons(!!currentResultPath);
 }
 
@@ -4528,14 +4595,21 @@ async function launchPhotoCraftFlow() {
 async function installPhotoCraftPlugins(targetDir: string | null = null) {
   try {
     const report = await invoke<PluginInstallReport>("photocraft_install_plugins", { targetDir });
+    const verb =
+      report.action === "updated"
+        ? "Updated"
+        : report.action === "reinstalled"
+          ? "Reinstalled"
+          : "Installed";
+    renderPhotoCraftPluginStatus(report.plugins, pcStatus.state === "connected");
     const liveMsg = report.liveInstalled
       ? "Registered live in PhotoCraft under Filter › Plug-ins."
       : "In PhotoCraft, point Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory.";
-    pcPluginInstallHint.textContent = `Saved ${report.files.join(", ")} to ${report.folder}. ${liveMsg} Requires this build of PhotoCraft Cutout running.`;
+    pcPluginInstallHint.textContent = `${verb} ${report.files.join(", ")} in ${report.folder}. ${liveMsg} Requires this build of PhotoCraft Cutout running.`;
     showToast(
       report.liveInstalled
-        ? "PhotoCraft menu plug-ins installed and live!"
-        : `Saved ${report.files.length} plug-ins to ${report.folder}`,
+        ? `${verb} PhotoCraft menu plug-ins live!`
+        : `${verb} ${report.files.length} plug-ins in ${report.folder}`,
     );
   } catch (err) {
     showToast(readableError(err), true);
@@ -4649,6 +4723,7 @@ pcStatusPill.addEventListener("click", () => {
 pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
 pcDropChooseBtn.addEventListener("click", () => void choosePhotoCraftExe());
 pcDropLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
+pcDropInstallPluginsBtn.addEventListener("click", () => void installPhotoCraftPlugins(null));
 pcDropPullBtn.addEventListener("click", () => void pullFromPhotoCraft(false));
 pcDropQuickMaskBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("mask"));
 pcDropQuickCutoutBtn.addEventListener("click", () => void runQuickPhotoCraftRemove("cutout"));

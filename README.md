@@ -17,10 +17,10 @@ Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balance
    *(Standard PhotoCraft install folders are auto-detected, and you can change the path anytime.)*
 3. **Launch PhotoCraft from the app**
    Click **Launch PhotoCraft** — PhotoCraft Cutout starts `photocraft.exe` with the local loopback control bridge enabled (`127.0.0.1`) and pairs automatically using HMAC-SHA256 challenge authentication.
-4. **Install the menu plug-ins from the app**
-   Still under **Settings › PhotoCraft**, click **Install Menu Plug-ins (`.wasm`)**.
+4. **Install, update, or reinstall the menu plug-ins from the app**
+   Still under **Settings › PhotoCraft**, PhotoCraft Cutout automatically detects whether the `.wasm` menu plug-ins are **Not installed**, **Update available**, or **Installed** (checking both PhotoCraft's Plug-ins folders on disk and the live connected PhotoCraft session) and offers **Install Menu Plug-ins (`.wasm`)**, **Update Menu Plug-ins**, or **Reinstall Menu Plug-ins**.
    - While PhotoCraft is connected, all three plug-ins are registered **live** into PhotoCraft's **Filter › Plug-ins** menu (and auto-registered on future launches when **Auto-register menu plug-ins** is enabled).
-   - Alternatively, click **Save to folder…** to write `cutout-mask.wasm`, `cutout-layer.wasm`, and `cutout-editor.wasm` to any folder and point PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** to it.
+   - Alternatively, click **Save to folder…** to write `cutout-mask.wasm`, `cutout-layer.wasm`, and `cutout-editor.wasm` to any custom folder (remembered automatically for future updates) and point PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** to it.
 5. **Choose any model & run directly in PhotoCraft**
    Pick your active AI model in PhotoCraft Cutout's model dropdown (**Best+ / BiRefNet Full**, **Best**, **Balanced**, **Fast**, or any custom `.onnx` model added under **Settings › Models**). Then open **Filter › Plug-ins** in PhotoCraft and click:
    - **Cutout: Mask** — 1-click removes the background on the active layer using your active PhotoCraft Cutout model and applies a **non-destructive Layer Mask**.
