@@ -1417,7 +1417,7 @@ async fn refine_cutout(
         let p = resolve_refiner_path(&app);
         if !p.exists() {
             return Err(AppError::Io(
-                "The AI Matting (ViTMatte) model isn't installed yet. Download it under Settings > Models."
+                "ViTMatte isn't installed yet. Download it under Settings > Models."
                     .into(),
             ));
         }

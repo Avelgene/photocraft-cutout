@@ -44,8 +44,8 @@ Both refinement engines run locally on your machine. The difference is which mod
 
 | Engine | Best for | How it works |
 | --- | --- | --- |
-| Local AI (default) | Missed limbs, props, and solid edges | Uses your active included (or custom) cutout model on a crop around your strokes, then snaps edges with an edge-guided filter. Needs no extra download. |
-| AI Matte (optional, ~104 MB) | Hair, fur, semi-transparent fabrics, and low-contrast edges | Builds a trimap from your cutout and Keep/Drop strokes and runs ViTMatte-Small locally. Selecting it prompts a one-time download in Settings › Models. |
+| Standard (default) | Missed limbs, props, and solid edges | Uses your active included (or custom) cutout model on a crop around your strokes, then snaps edges with an edge-guided filter. Needs no extra download. |
+| ViTMatte (optional, ~104 MB) | Hair, fur, semi-transparent fabrics, and low-contrast edges | Builds a trimap from your cutout and Keep/Drop strokes and runs ViTMatte-Small locally. Selecting it prompts a one-time download in Settings › Models. |
 
 ## PhotoCraft plug-ins (optional)
 
@@ -88,7 +88,7 @@ Closing the window exits the app by default. If you want the menu plug-ins to st
 Downloaded on demand from upstream Hugging Face or GitHub sources into `data/models/` with SHA-256 verification when you click **Download** in Settings › Models:
 
 - **Object Eraser (LaMa):** Included in Windows Portable Full; optional download on Portable Lite, macOS, and Linux.
-- **AI Matting (ViTMatte-Small, ~104 MB):** Used by the AI Matte option in Refine Cutout. Not bundled or redistributed; downloaded directly from Hugging Face (`Xenova/vitmatte-small-composition-1k`, exported from `hustvl/vitmatte-small-composition-1k`). Non-commercial dataset terms apply.
+- **Alpha Matting (ViTMatte-Small, ~104 MB):** Used by the ViTMatte option in Refine Cutout. Not bundled or redistributed; downloaded directly from Hugging Face (`Xenova/vitmatte-small-composition-1k`, exported from `hustvl/vitmatte-small-composition-1k`). Non-commercial dataset terms apply.
 
 ### Custom `.onnx` models
 

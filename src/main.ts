@@ -2212,7 +2212,7 @@ async function runRefineReevaluate() {
       if (refiner && !refiner.installed) {
         setRefineEngineUi("local");
         vitmatteNotice.classList.remove("hidden");
-        showToast("AI Matte (ViTMatte) requires an additional model download (~104 MB).", true);
+        showToast("ViTMatte requires an additional model download (~104 MB).", true);
         return;
       }
     } catch (err) {
@@ -2223,7 +2223,7 @@ async function runRefineReevaluate() {
   touchupBusy = true;
   updateUndoButton();
   const strokes = refineStrokes;
-  const engineLabel = refineEngine === "vitmatte" ? "AI Matte (ViTMatte)" : "Local AI";
+  const engineLabel = refineEngine === "vitmatte" ? "ViTMatte" : "Standard";
   setStatus(`Re-evaluating highlighted region with ${engineLabel}\u2026`);
   try {
     const res = await invoke<RefineCutoutResult>("refine_cutout", {
@@ -2329,12 +2329,12 @@ refineEngineToggle.addEventListener("click", async (e) => {
     if (!refiner || !refiner.installed) {
       setRefineEngineUi("local");
       vitmatteNotice.classList.remove("hidden");
-      showToast("AI Matte (ViTMatte, ~104 MB) requires an additional model download.", true);
+      showToast("ViTMatte (~104 MB) requires an additional model download.", true);
       return;
     }
     vitmatteNotice.classList.add("hidden");
     setRefineEngineUi("vitmatte");
-    showToast("AI Matte (ViTMatte) active for Re-evaluate.");
+    showToast("ViTMatte active for Re-evaluate.");
   } catch (err) {
     console.warn("bundled_models_status check failed:", err);
     setRefineEngineUi("local");
@@ -3561,7 +3561,7 @@ const MODEL_NAMES: Record<string, string> = {
   best: "Best (BiRefNet Lite)",
   "best-plus": "Best+ (BiRefNet Full)",
   eraser: "Object eraser (LaMa)",
-  refiner: "AI Matting (ViTMatte)",
+  refiner: "Alpha Matting (ViTMatte)",
 };
 const MODEL_STORAGE_KEY = "cutout-model";
 
@@ -3713,7 +3713,7 @@ const MODEL_CATALOG: ModelCatalogItem[] = [
   { key: "best", shortTitle: "Best", sublabel: "BiRefNet Lite", fullLabel: "Best · BiRefNet Lite", sizeLabel: "~214 MB", group: "cutout" },
   { key: "best-plus", shortTitle: "Best+", sublabel: "BiRefNet Full", fullLabel: "Best+ · BiRefNet Full", sizeLabel: "~467 MB", group: "cutout" },
   { key: "eraser", shortTitle: "Object Eraser", sublabel: "LaMa inpainting", fullLabel: "Object Eraser · LaMa", sizeLabel: "~198 MB", group: "addon" },
-  { key: "refiner", shortTitle: "AI Matting", sublabel: "ViTMatte-Small", fullLabel: "AI Matting · ViTMatte", sizeLabel: "~104 MB", group: "addon", nonCommercial: true },
+  { key: "refiner", shortTitle: "Alpha Matting", sublabel: "ViTMatte-Small", fullLabel: "Alpha Matting · ViTMatte", sizeLabel: "~104 MB", group: "addon", nonCommercial: true },
 ];
 
 interface HardwareRecommendation {

@@ -545,8 +545,8 @@
 
           <div class="refine-zone refine-zone-tools">
             <div class="theme-toggle" id="refineEngineToggle" title="Engine used when pressing Re-evaluate">
-              <button class="theme-option active" data-refine-engine="local" title="Re-run active cutout model on a high-res crop with edge-guided snapping (no extra download)">Local AI</button>
-              <button class="theme-option" data-refine-engine="vitmatte" title="Optional ViTMatte-Small AI Matting (~104 MB download from Hugging Face) for fine hair and low-contrast edges">AI Matte</button>
+              <button class="theme-option active" data-refine-engine="local" title="Re-run your active cutout model on a high-res crop with edge-guided snapping (no extra download)">Standard</button>
+              <button class="theme-option" data-refine-engine="vitmatte" title="Optional ViTMatte-Small matting model (~104 MB download from Hugging Face) for fine hair and low-contrast edges">ViTMatte</button>
             </div>
             <div class="bar-btn-group">
               <button id="touchupUndoBtn" class="btn btn-ghost btn-small" disabled title="Undo (Ctrl+Z)">Undo</button>
@@ -568,7 +568,7 @@
         </div>
 
         <div id="vitmatteNotice" class="vitmatte-notice hidden">
-          <span id="vitmatteNoticeText">AI Matte (ViTMatte, ~104 MB) downloads directly from Hugging Face (non-commercial dataset weights). Using Local AI until installed.</span>
+          <span id="vitmatteNoticeText">ViTMatte (~104 MB) downloads directly from Hugging Face (non-commercial dataset weights). Using Standard until installed.</span>
           <div class="settings-inline-actions">
             <button id="vitmatteDownloadBtn" class="btn btn-primary btn-small">Download ViTMatte&hellip;</button>
             <button id="vitmatteDismissBtn" class="btn btn-ghost btn-icon-sm" aria-label="Dismiss">
