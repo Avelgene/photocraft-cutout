@@ -59,5 +59,8 @@ Notes:
 | `image` crate | MIT or Apache-2.0 |
 | `arboard` (clipboard image round-trip for PhotoCraft integration) | MIT or Apache-2.0 |
 | `hmac` and `getrandom` (PhotoCraft control protocol challenge authentication) | MIT or Apache-2.0 |
+| Transitive MPL-2.0 Rust crates (`cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`, `selectors`) | MPL-2.0 (used unmodified; source available at https://crates.io and https://www.mozilla.org/en-US/MPL/2.0/) |
 
-The full dependency list is in `package.json`, `src-tauri/Cargo.toml`, and `photocraft-plugins/Cargo.toml`.
+Linux `.AppImage` packages also include unmodified runtime shared libraries from Ubuntu 24.04 (licensed under their respective open-source licenses such as LGPL, MIT, Apache-2.0, and BSD; corresponding source packages are available from Ubuntu).
+
+The full dependency list is in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `photocraft-plugins/Cargo.toml`.

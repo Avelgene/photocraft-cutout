@@ -14,7 +14,6 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://discord.gg/*" },
         { "url": "https://github.com/Avelgene/photocraft-cutout" },
         { "url": "https://github.com/Avelgene/photocraft-cutout/*" },
         { "url": "https://github.com/gserect-gif/cutout-app" },

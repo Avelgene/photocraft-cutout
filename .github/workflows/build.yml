@@ -21,15 +21,16 @@ env:
   RELEASE_BODY: |
     ## PhotoCraft Cutout ${{ github.ref_name }} (Portable)
 
-    A portable, offline AI background remover for Windows, macOS (Apple Silicon), and Linux — usable as a standalone desktop app or as an optional companion plug-in for [PhotoCraft](https://github.com/storytold/photocraft). Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (MIT).
+    A portable, offline AI background remover for Windows, macOS (Apple Silicon), and Linux — usable independently as a standalone desktop app or as an optional companion plug-in for [PhotoCraft](https://github.com/storytold/photocraft). Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (`v2.3.0`, MIT); this fork exists to satisfy some personal requirements.
 
     > [!IMPORTANT]
-    > The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray. They cannot run standalone or with upstream Cutout.
+    > The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray. They cannot run on their own or with upstream Cutout.
 
     ### Highlights
-    - **Portable-Only & Self-Contained:** No installer. All settings, models, themes, WebView profile, window state, cache, and logs are stored locally inside the folder's `data/` directory.
-    - **Refine Cutout:** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate**. Uses **Local AI** by default (no extra download). An optional **AI Matte (ViTMatte, ~104 MB)** engine can be downloaded from Hugging Face if you want it. Manual brushes include a toggleable **Ghost** original-image overlay.
+    - **Refine Cutout:** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate**. Uses **Local AI** by default (no extra download). An optional **AI Matte (ViTMatte-Small, ~104 MB)** engine can be downloaded directly from Hugging Face if you want it (non-commercial dataset terms apply). Manual brushes include a toggleable **Ghost** original-image overlay and unified `Ctrl+Z` / `Ctrl+Y`.
     - **PhotoCraft Integration (Optional):** Automatic plug-in status detection with one-click **Install**, **Update**, or **Reinstall** for **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** using whichever built-in or custom `.onnx` model is active.
+    - **Portable-Only & Self-Contained:** No installer. All settings, models, themes, WebView profile, window state, cache, and logs are stored locally inside the folder's `data/` directory.
+    - **Direct Upstream Model Downloads & Bundled Notices:** On-demand models download directly from pinned upstream Hugging Face / GitHub sources with SHA-256 verification. Full third-party license texts (including DirectML notices on Windows) are included in `LICENSES/` and `THIRD_PARTY_NOTICES.md`.
 
     ### Downloads
     - **Windows Full (Recommended):** `PhotoCraft-Cutout_*_x64_portable.zip` — extract anywhere and run `PhotoCraft-Cutout.exe` (includes all four cutout models + LaMa Object Eraser).

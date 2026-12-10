@@ -5,7 +5,7 @@ An offline AI background remover for Windows, macOS (Apple Silicon), and Linux. 
 It runs built-in AI models or your own `.onnx` models locally. There is no installer, account, cloud upload, or resolution limit.
 
 > [!IMPORTANT]
-> The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) require this build of PhotoCraft Cutout ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) to be running in the background or system tray. They do not work standalone or with upstream Cutout.
+> The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) require this build of PhotoCraft Cutout ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) to be running in the background or system tray. They cannot run on their own or with upstream Cutout.
 
 ---
 
@@ -145,5 +145,5 @@ Imported models are stored in `data/custom-models/` and work across both the sta
 
 - **License:** MIT — see [`LICENSE`](LICENSE). Third-party model and library notices and license texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`LICENSES/`](LICENSES/).
 - **Upstream:** Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app).
-- **PhotoCraft:** Companion integration for [storytold/photocraft](https://github.com/storytold/photocraft). Independent project; not affiliated with or endorsed by PhotoCraft.
+- **PhotoCraft:** Companion integration for [storytold/photocraft](https://github.com/storytold/photocraft). This fork exists to satisfy some personal requirements.
 - **Issues:** Report bugs or integration requests at [Avelgene/photocraft-cutout/issues](https://github.com/Avelgene/photocraft-cutout/issues).
