@@ -38,7 +38,11 @@
       "photocraft-plugins/cutout-layer.wasm": "photocraft-plugins/cutout-layer.wasm",
       "photocraft-plugins/cutout-editor.wasm": "photocraft-plugins/cutout-editor.wasm",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-      "../LICENSE": "LICENSE"
+      "../LICENSE": "LICENSE",
+      "../LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",
+      "../LICENSES/BSD-3-Clause-Dawn.txt": "LICENSES/BSD-3-Clause-Dawn.txt",
+      "../LICENSES/MIT-BiRefNet.txt": "LICENSES/MIT-BiRefNet.txt",
+      "../LICENSES/MIT-ONNXRuntime.txt": "LICENSES/MIT-ONNXRuntime.txt"
     },
     "macOS": {
       "signingIdentity": "-"

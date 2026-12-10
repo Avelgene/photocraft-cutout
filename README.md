@@ -143,7 +143,7 @@ Imported models are stored in `data/custom-models/` and work across both the sta
 
 ## License & Credits
 
-- **License:** MIT — see [`LICENSE`](LICENSE). Third-party model and library licenses are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- **License:** MIT — see [`LICENSE`](LICENSE). Third-party model and library notices and license texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`LICENSES/`](LICENSES/).
 - **Upstream:** Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app).
-- **PhotoCraft:** Companion integration for [storytold/photocraft](https://github.com/storytold/photocraft).
+- **PhotoCraft:** Companion integration for [storytold/photocraft](https://github.com/storytold/photocraft). Independent project; not affiliated with or endorsed by PhotoCraft.
 - **Issues:** Report bugs or integration requests at [Avelgene/photocraft-cutout/issues](https://github.com/Avelgene/photocraft-cutout/issues).

@@ -146,7 +146,8 @@ jobs:
         run: npm ci
 
       # GPU acceleration on Windows (DirectML) needs DirectML.dll next to
-      # PhotoCraft-Cutout.exe.
+      # PhotoCraft-Cutout.exe. Also keep Microsoft's NuGet license/notice files
+      # so they ship alongside DirectML.dll in the portable ZIPs.
       - name: Get DirectML.dll (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -155,7 +156,13 @@ jobs:
             Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4" -OutFile "$env:RUNNER_TEMP\dml.zip"
             Expand-Archive -Path "$env:RUNNER_TEMP\dml.zip" -DestinationPath "$env:RUNNER_TEMP\dml" -Force
             Copy-Item "$env:RUNNER_TEMP\dml\bin\x64-win\DirectML.dll" "src-tauri\DirectML.dll" -ErrorAction Stop
+            $dmlLicDir = "src-tauri\directml-licenses"
+            New-Item -ItemType Directory -Force -Path $dmlLicDir | Out-Null
+            Get-ChildItem "$env:RUNNER_TEMP\dml" -File | Where-Object { $_.Name -match '(?i)(license|notice|eula)' } | ForEach-Object {
+              Copy-Item $_.FullName $dmlLicDir -Force
+            }
             Get-Item "src-tauri\DirectML.dll" | Format-List Name, Length
+            Get-ChildItem $dmlLicDir | Format-Table Name, Length
           } catch {
             Write-Host "::warning::Could not get DirectML.dll ($_). Portable build will run without bundled DirectML.dll."
           }
@@ -193,6 +200,14 @@ jobs:
             Copy-Item "src-tauri/photocraft-plugins/*.wasm" (Join-Path $dir "photocraft-plugins")
             foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
               if (Test-Path $f) { Copy-Item $f $dir }
+            }
+            if (Test-Path "LICENSES") {
+              Copy-Item "LICENSES" $dir -Recurse
+            }
+            if (Test-Path "src-tauri/directml-licenses") {
+              $dmlDest = Join-Path $dir "LICENSES/DirectML"
+              New-Item -ItemType Directory -Force -Path $dmlDest | Out-Null
+              Copy-Item "src-tauri/directml-licenses/*" $dmlDest -Force
             }
             Set-Content (Join-Path $dir "README.txt") -Encoding ascii -Value @(
               "PhotoCraft Cutout $version (portable)",

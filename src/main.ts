@@ -3902,7 +3902,10 @@ function renderModelDownloads() {
         get.disabled = downloadingKey !== null;
         get.addEventListener("click", () => void startModelDownload(s.key));
         actions.appendChild(get);
-        status.textContent = "Not installed";
+        status.textContent =
+          s.key === "refiner"
+            ? "Not installed \u00b7 optional, non-commercial dataset weights"
+            : "Not installed";
       } else if (s.downloaded) {
         const remove = document.createElement("button");
         remove.className = "edge-reset";

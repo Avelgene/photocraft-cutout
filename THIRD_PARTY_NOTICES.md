@@ -30,11 +30,18 @@ Notes:
   from `hustvl/vitmatte-small-composition-1k`) and verifies its SHA-256.
   Because it was trained on Composition-1k (Adobe Deep Image Matting), its
   training-dataset license restricts derived models to non-commercial use.
-- The Apache-2.0 license text is at https://www.apache.org/licenses/LICENSE-2.0
-- The MIT license text for BiRefNet is at
-  https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE
+- Full third-party license texts are included in the `LICENSES/` directory
+  distributed with PhotoCraft Cutout (`Apache-2.0.txt`, `BSD-3-Clause-Dawn.txt`,
+  `MIT-BiRefNet.txt`, `MIT-ONNXRuntime.txt`, and `LICENSES/DirectML/` on Windows).
+- The Apache-2.0 license text is in `LICENSES/Apache-2.0.txt` (also at
+  https://www.apache.org/licenses/LICENSE-2.0).
+- The MIT license text for BiRefNet is in `LICENSES/MIT-BiRefNet.txt` (also at
+  https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE).
 - The IS-Net authors license their code under Apache-2.0 and publish the
   DIS5K training dataset under separate terms of use. PhotoCraft Cutout does not
+  redistribute that dataset.
+- The LaMa authors license their code under Apache-2.0; the model was trained on
+  Places2 (academic/non-commercial dataset terms). PhotoCraft Cutout does not
   redistribute that dataset.
 
 ## Libraries
@@ -44,9 +51,9 @@ Notes:
 | Tauri | MIT or Apache-2.0 |
 | Tauri plugins (dialog, opener) | MIT or Apache-2.0 |
 | tauri-plugin-drag / drag-rs (CrabNebula) | MIT or Apache-2.0 |
-| ONNX Runtime (via the `ort` crate) | MIT |
-| DirectML (Microsoft), used for GPU acceleration on Windows | Distributed by Microsoft under its own terms: https://github.com/microsoft/DirectML |
-| Dawn (Google), shipped as `libwebgpu_dawn.so` for experimental GPU acceleration on Linux | BSD-3-Clause, see https://dawn.googlesource.com/dawn/+/refs/heads/main/LICENSE |
+| ONNX Runtime (via the `ort` crate) | MIT (see `LICENSES/MIT-ONNXRuntime.txt`) |
+| DirectML (Microsoft), used for GPU acceleration on Windows | Distributed by Microsoft under its own terms (see `LICENSES/DirectML/` in Windows packages and https://github.com/microsoft/DirectML) |
+| Dawn (Google), shipped as `libwebgpu_dawn.so` for experimental GPU acceleration on Linux | BSD-3-Clause (see `LICENSES/BSD-3-Clause-Dawn.txt` and https://dawn.googlesource.com/dawn/+/refs/heads/main/LICENSE) |
 | `ureq` (used for update checks and user-requested model downloads) | MIT or Apache-2.0 |
 | `windows` crate (Microsoft), used to detect graphics cards | MIT or Apache-2.0 |
 | `image` crate | MIT or Apache-2.0 |
