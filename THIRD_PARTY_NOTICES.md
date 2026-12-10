@@ -3,7 +3,7 @@
 PhotoCraft Cutout is released under the MIT License (see `LICENSE`). It uses the AI
 models and libraries below, each under its own license.
 
-## AI models bundled in Windows Portable Full (and macOS / Linux builds)
+## Bundled AI models
 
 | Cutout name | File | Model | License | Source |
 | --- | --- | --- | --- | --- |
@@ -11,9 +11,9 @@ models and libraries below, each under its own license.
 | Balanced | `isnet-general-use.onnx` | IS-Net general use (Qin et al., ECCV 2022), ONNX export from rembg | Apache-2.0 | https://github.com/xuebinqin/DIS |
 | Best | `model.onnx` | BiRefNet_lite (Zheng et al.), ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet_lite-ONNX |
 | Best+ | `model_fp16.onnx` | BiRefNet (Zheng et al.), fp16 ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet-ONNX |
-| Object eraser | `lama_fp32.onnx` | LaMa, Large Mask Inpainting (Suvorov et al.), ONNX export by Carve | Apache-2.0 | https://github.com/advimman/lama and https://huggingface.co/Carve/LaMa-ONNX |
+| Object eraser *(Windows Full only; on-demand elsewhere)* | `lama_fp32.onnx` | LaMa, Large Mask Inpainting (Suvorov et al.), ONNX export by Carve | Apache-2.0 | https://github.com/advimman/lama and https://huggingface.co/Carve/LaMa-ONNX |
 
-## Optional on-demand model (not redistributed by PhotoCraft Cutout)
+## Optional on-demand model (not redistributed)
 
 | Cutout name | File | Model | License | Direct upstream source |
 | --- | --- | --- | --- | --- |
@@ -23,13 +23,13 @@ Notes:
 
 - The weights are used unmodified. PhotoCraft Cutout runs them locally and sends
   nothing anywhere.
-- **ViTMatte-Small** is **not** bundled or re-hosted in PhotoCraft Cutout releases.
-  When explicitly requested by the user in **Settings › Models**, the app downloads
-  the unmodified ONNX export directly from Hugging Face (`Xenova/vitmatte-small-composition-1k`,
-  derived from `hustvl/vitmatte-small-composition-1k`) and verifies its SHA-256.
-  Because `vitmatte-small-composition-1k` was trained on Composition-1k (Adobe Deep
-  Image Matting), its training-dataset license restricts derived models to
-  non-commercial use.
+- **ViTMatte-Small** is optional and is not bundled or re-hosted in PhotoCraft
+  Cutout releases. **Refine Cutout** uses Local AI by default. If you choose to
+  download it in **Settings › Models**, the app fetches the unmodified ONNX export
+  directly from Hugging Face (`Xenova/vitmatte-small-composition-1k`, derived
+  from `hustvl/vitmatte-small-composition-1k`) and verifies its SHA-256.
+  Because it was trained on Composition-1k (Adobe Deep Image Matting), its
+  training-dataset license restricts derived models to non-commercial use.
 - The Apache-2.0 license text is at https://www.apache.org/licenses/LICENSE-2.0
 - The MIT license text for BiRefNet is at
   https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE
