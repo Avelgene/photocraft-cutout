@@ -4287,34 +4287,6 @@ zoomInBtn.addEventListener("click", () => setZoom(zoom * 1.5));
 zoomOutBtn.addEventListener("click", () => setZoom(zoom / 1.5));
 zoomResetBtn.addEventListener("click", () => resetZoom());
 
-// ---------- Init ----------
-
-applyTheme(loadStoredTheme());
-resetWorkspace();
-updateExportUi();
-initCustomThemes();
-
-// Show the app version in Settings. If it can't be read, the line stays hidden.
-getVersion()
-  .then((version) => {
-    appVersion.textContent = `PhotoCraft Cutout v${version}`;
-    appVersion.classList.remove("hidden");
-  })
-  .catch((err) => console.warn("couldn't read app version:", err));
-// Tell the backend the memory settings first, so the model list knows whether
-// low-memory mode is on.
-invoke("set_memory_options", { lowmem: lowMemMode, resolution: resMode })
-  .catch((err) => console.warn("set_memory_options failed:", err))
-  .then(() => initModelPicker());
-void refreshCustomModels();
-renderPresetSelect();
-void refreshModelDownloads(false);
-
-// Tell the backend whether GPU acceleration is allowed before the first cutout.
-invoke("set_gpu_mode", { mode: gpuMode })
-  .then(() => refreshGpuStatus())
-  .catch((err) => console.warn("set_gpu_mode failed:", err));
-
 // ---------- PhotoCraft integration (model-agnostic) ----------
 
 interface PhotoCraftStatus {
@@ -4625,27 +4597,41 @@ pcApplyMaskBtn.addEventListener("click", () => void applyCurrentResultToPhotoCra
 pcApplyCutoutBtn.addEventListener("click", () => void applyCurrentResultToPhotoCraft("cutout"));
 
 pcChooseExeBtn.addEventListener("click", async () => {
-  const picked = await open({
-    multiple: false,
-    title: "Select PhotoCraft executable",
-    filters: [{ name: "PhotoCraft", extensions: ["exe", "app"] }],
-  });
-  if (typeof picked === "string" && picked) {
-    await savePhotoCraftConfigPatch({ exePath: picked });
-    const status = await invoke<PhotoCraftStatus>("photocraft_status");
-    renderPhotoCraftStatus(status);
+  try {
+    const picked = await open({
+      multiple: false,
+      title: "Select PhotoCraft executable",
+      filters: [
+        { name: "PhotoCraft executable", extensions: ["exe", "app"] },
+        { name: "All files", extensions: ["*"] },
+      ],
+    });
+    if (typeof picked === "string" && picked) {
+      await savePhotoCraftConfigPatch({ exePath: picked });
+      const status = await invoke<PhotoCraftStatus>("photocraft_status");
+      renderPhotoCraftStatus(status);
+      showToast(`PhotoCraft path saved: ${fileNameOf(picked)}`);
+    }
+  } catch (err) {
+    console.error("choose photocraft executable failed:", err);
+    showToast(readableError(err), true);
   }
 });
 
 pcInstallPluginsBtn.addEventListener("click", () => void installPhotoCraftPlugins(null));
 pcInstallPluginsDirBtn.addEventListener("click", async () => {
-  const picked = await open({
-    directory: true,
-    multiple: false,
-    title: "Choose PhotoCraft Plug-ins folder",
-  });
-  if (typeof picked === "string" && picked) {
-    await installPhotoCraftPlugins(picked);
+  try {
+    const picked = await open({
+      directory: true,
+      multiple: false,
+      title: "Choose PhotoCraft Plug-ins folder",
+    });
+    if (typeof picked === "string" && picked) {
+      await installPhotoCraftPlugins(picked);
+    }
+  } catch (err) {
+    console.error("choose plugins folder failed:", err);
+    showToast(readableError(err), true);
   }
 });
 
@@ -4664,8 +4650,12 @@ pcPortInput.addEventListener("change", () => {
   void savePhotoCraftConfigPatch({ port });
 });
 pcReconnectBtn.addEventListener("click", async () => {
-  const status = await invoke<PhotoCraftStatus>("photocraft_status");
-  renderPhotoCraftStatus(status);
+  try {
+    const status = await invoke<PhotoCraftStatus>("photocraft_status");
+    renderPhotoCraftStatus(status);
+  } catch (err) {
+    showToast(readableError(err), true);
+  }
 });
 
 void listen<PhotoCraftStatus>("photocraft-status", (event) => {
@@ -4680,6 +4670,37 @@ void listen<{ action: "mask" | "cutout" | "editor" }>("photocraft-menu-trigger",
     void runQuickPhotoCraftRemove(action);
   }
 });
+
+// ---------- Init ----------
+// Kept at the bottom of the module so every const/let state variable and DOM
+// reference (including PhotoCraft integration) is initialized before
+// resetWorkspace() runs.
+
+applyTheme(loadStoredTheme());
+resetWorkspace();
+updateExportUi();
+initCustomThemes();
+
+// Show the app version in Settings. If it can't be read, the line stays hidden.
+getVersion()
+  .then((version) => {
+    appVersion.textContent = `PhotoCraft Cutout v${version}`;
+    appVersion.classList.remove("hidden");
+  })
+  .catch((err) => console.warn("couldn't read app version:", err));
+// Tell the backend the memory settings first, so the model list knows whether
+// low-memory mode is on.
+invoke("set_memory_options", { lowmem: lowMemMode, resolution: resMode })
+  .catch((err) => console.warn("set_memory_options failed:", err))
+  .then(() => initModelPicker());
+void refreshCustomModels();
+renderPresetSelect();
+void refreshModelDownloads(false);
+
+// Tell the backend whether GPU acceleration is allowed before the first cutout.
+invoke("set_gpu_mode", { mode: gpuMode })
+  .then(() => refreshGpuStatus())
+  .catch((err) => console.warn("set_gpu_mode failed:", err));
 
 invoke<PhotoCraftConfig>("photocraft_get_config")
   .then((cfg) => renderPhotoCraftConfig(cfg))
