@@ -29,172 +29,251 @@
       </div>
     </div>
 
-    <!-- Settings panel -->
-    <div id="settingsOverlay" class="settings-overlay hidden">
+    <!-- Settings modal (tabbed so every section fits cleanly without scrollbars) -->
+    <div id="settingsOverlay" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="settings-panel">
         <div class="settings-header">
           <h2>Settings</h2>
-          <button id="settingsCloseBtn" class="btn btn-ghost" aria-label="Close">✕</button>
+          <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
+            <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-settings-tab="photocraft">PhotoCraft</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="models">Models</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="performance">Performance</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="appearance">Appearance</button>
+          </div>
+          <button id="settingsCloseBtn" class="btn btn-ghost btn-small" aria-label="Close">✕</button>
         </div>
-        <div id="photocraftSettingsSection" class="settings-section">
-          <span class="settings-section-title">PhotoCraft integration</span>
-          <p class="settings-hint" id="pcSettingsStatus" style="margin: 0">Checking PhotoCraft…</p>
-          <div class="image-picker">
-            <button id="pcLaunchBtn" class="btn btn-primary btn-small">Launch PhotoCraft</button>
-            <button id="pcChooseExeBtn" class="btn btn-ghost btn-small">Choose photocraft.exe&hellip;</button>
-          </div>
-          <span id="pcExePathLabel" class="bg-image-name">Auto-detect</span>
-          <div class="image-picker">
-            <button id="pcInstallPluginsBtn" class="btn btn-ghost btn-small">Install Menu Plug-ins (.wasm)</button>
-            <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to folder&hellip;</button>
-          </div>
-          <p class="settings-hint" id="pcPluginInstallHint" style="margin: 0">Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter &rsaquo; Plug-ins in PhotoCraft. Always uses whichever model is selected in Cutout.</p>
-          <label class="pc-checkbox-row">
-            <input type="checkbox" id="pcTrayCheck" checked />
-            <span>Keep running in system tray on close (keeps menu plug-ins active)</span>
-          </label>
-          <label class="pc-checkbox-row">
-            <input type="checkbox" id="pcHideSourceCheck" checked />
-            <span>Hide original layer when applying a New Cutout Layer</span>
-          </label>
-          <label class="pc-checkbox-row">
-            <input type="checkbox" id="pcAutoInstallCheck" checked />
-            <span>Auto-register menu plug-ins when PhotoCraft connects</span>
-          </label>
-          <div class="image-picker">
-            <span class="settings-label">Control port</span>
-            <input id="pcPortInput" class="text-input pc-port-input" type="number" min="1024" max="65535" value="18492" aria-label="PhotoCraft control port" />
-            <button id="pcReconnectBtn" class="btn btn-ghost btn-small">Refresh</button>
-          </div>
-        </div>
-        <div class="settings-row">
-          <span class="settings-label">Theme</span>
-          <div class="theme-toggle" id="themeToggle">
-            <button data-theme-choice="dark" class="theme-option">Dark</button>
-            <button data-theme-choice="light" class="theme-option">Light</button>
-            <button data-theme-choice="system" class="theme-option">System</button>
-          </div>
-        </div>
-        <p class="settings-hint">PhotoCraft Cutout runs entirely on this device. No images or data ever leave your computer.</p>
-        <div class="settings-section">
-          <span class="settings-section-title">Custom themes</span>
-          <select id="themeSelect" class="model-select size-select" aria-label="Custom theme"></select>
-          <div class="image-picker">
-            <button id="themeEditBtn" class="btn btn-ghost btn-small">Customize&hellip;</button>
-            <button id="themeImportBtn" class="btn btn-ghost btn-small">Import&hellip;</button>
-            <button id="themeExportBtn" class="btn btn-ghost btn-small">Export&hellip;</button>
-          </div>
-          <div id="themeEditor" class="theme-editor hidden">
-            <div class="theme-toggle" id="themeBaseToggle">
-              <button class="theme-option" data-base="dark">Start from Dark</button>
-              <button class="theme-option" data-base="light">Start from Light</button>
+
+        <!-- Tab 1: PhotoCraft -->
+        <div class="settings-tab-pane active" data-settings-pane="photocraft" role="tabpanel">
+          <div id="photocraftSettingsSection" class="settings-card-stack">
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <span class="settings-section-title">Connection &amp; Executable</span>
+                <div class="settings-inline-actions">
+                  <span class="settings-label">Port</span>
+                  <input id="pcPortInput" class="text-input pc-port-input" type="number" min="1024" max="65535" value="18492" aria-label="PhotoCraft control port" />
+                  <button id="pcReconnectBtn" class="btn btn-ghost btn-small">Refresh</button>
+                </div>
+              </div>
+              <p class="settings-hint settings-status-line" id="pcSettingsStatus">Checking PhotoCraft…</p>
+              <div class="settings-action-row">
+                <div class="settings-path-wrap">
+                  <span class="settings-sublabel">PhotoCraft path</span>
+                  <span id="pcExePathLabel" class="bg-image-name">Auto-detect</span>
+                </div>
+                <div class="settings-inline-actions">
+                  <button id="pcChooseExeBtn" class="btn btn-ghost btn-small">Choose photocraft.exe&hellip;</button>
+                  <button id="pcLaunchBtn" class="btn btn-primary btn-small">Launch PhotoCraft</button>
+                </div>
+              </div>
             </div>
-            <label class="theme-color-row"><span>Accent</span><input type="color" id="themeAccent" class="color-input" /></label>
-            <label class="theme-color-row"><span>Background</span><input type="color" id="themeBackground" class="color-input" /></label>
-            <label class="theme-color-row"><span>Panels</span><input type="color" id="themePanel" class="color-input" /></label>
-            <label class="theme-color-row"><span>Text</span><input type="color" id="themeText" class="color-input" /></label>
-            <span class="settings-section-title">Background picture</span>
-            <div class="image-picker">
-              <button id="themeImageBtn" class="btn btn-ghost btn-small">Choose picture&hellip;</button>
-              <button id="themeImageRemoveBtn" class="btn btn-ghost btn-small">Remove</button>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <span class="settings-section-title">Menu Plug-ins (Filter &rsaquo; Plug-ins)</span>
+                <div class="settings-inline-actions">
+                  <button id="pcInstallPluginsBtn" class="btn btn-ghost btn-small">Install Menu Plug-ins (.wasm)</button>
+                  <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to folder&hellip;</button>
+                </div>
+              </div>
+              <p class="settings-hint" id="pcPluginInstallHint">Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter &rsaquo; Plug-ins in PhotoCraft. Always uses whichever model is selected in Cutout.</p>
             </div>
-            <span id="themeImageName" class="bg-image-name">No picture</span>
-            <select id="themeFit" class="model-select size-select" aria-label="How the picture fits">
-              <option value="cover">Fill the window (cover)</option>
-              <option value="contain">Fit inside the window (contain)</option>
-              <option value="tile">Tile</option>
-            </select>
-            <input type="range" id="themeBlur" class="edge-slider" min="0" max="40" step="1" value="0" aria-label="Picture blur" />
-            <div class="edge-labels"><span>Blur</span></div>
-            <input type="range" id="themeDim" class="edge-slider" min="0" max="90" step="1" value="30" aria-label="Picture dimming" />
-            <div class="edge-labels"><span>Dim the picture</span></div>
-            <input type="range" id="themeSeeThrough" class="edge-slider" min="0" max="80" step="1" value="20" aria-label="Panel see-through" />
-            <div class="edge-labels"><span>Panels see-through</span></div>
-            <div class="image-picker">
-              <input id="themeName" class="text-input" type="text" maxlength="40" placeholder="Name this theme" aria-label="Theme name" />
-              <button id="themeSaveBtn" class="btn btn-ghost btn-small">Save</button>
-            </div>
-            <div class="image-picker">
-              <button id="themeDeleteBtn" class="btn btn-ghost btn-small">Delete saved theme</button>
-              <button id="themeResetBtn" class="btn btn-ghost btn-small">Reset</button>
+
+            <div class="settings-card settings-check-grid">
+              <label class="pc-checkbox-row">
+                <input type="checkbox" id="pcTrayCheck" checked />
+                <span>Keep running in system tray on close (keeps menu plug-ins active)</span>
+              </label>
+              <label class="pc-checkbox-row">
+                <input type="checkbox" id="pcHideSourceCheck" checked />
+                <span>Hide original layer when applying a New Cutout Layer</span>
+              </label>
+              <label class="pc-checkbox-row">
+                <input type="checkbox" id="pcAutoInstallCheck" checked />
+                <span>Auto-register menu plug-ins when PhotoCraft connects</span>
+              </label>
             </div>
           </div>
-          <p class="settings-hint" style="margin: 0">Pick a built-in or saved theme, or choose Customize to make your own. Pictures are copied into Cutout's own folder, and everything stays offline.</p>
         </div>
-        <div class="settings-section">
-          <span class="settings-section-title">Project &amp; Community</span>
-          <div class="community-links">
-            <button class="community-link" data-url="https://github.com/Avelgene/photocraft-cutout">
-              <span>PhotoCraft Cutout GitHub</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
-            </button>
-            <button class="community-link" data-url="https://github.com/Avelgene/photocraft-cutout/releases">
-              <span>Releases</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
-            </button>
-            <button class="community-link" data-url="https://github.com/storytold/photocraft">
-              <span>PhotoCraft Editor</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
-            </button>
-            <button class="community-link" data-url="https://github.com/gserect-gif/cutout-app">
-              <span>Upstream Cutout</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
-            </button>
+
+        <!-- Tab 2: Models -->
+        <div class="settings-tab-pane" data-settings-pane="models" role="tabpanel">
+          <div class="settings-models-grid">
+            <div id="modelsSection" class="settings-card hidden">
+              <span class="settings-section-title">Downloadable Models</span>
+              <div id="modelDownloadList" class="custom-model-list"></div>
+              <p class="settings-hint">Lite installer downloads extra models from this release on demand with SHA-256 verification. Your images stay offline.</p>
+            </div>
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <span class="settings-section-title">Custom ONNX Models</span>
+                <div class="settings-inline-actions">
+                  <button id="addModelChooseBtn" class="btn btn-ghost btn-small">Choose .onnx file&hellip;</button>
+                  <button id="addModelBtn" class="btn btn-primary btn-small">Add model</button>
+                </div>
+              </div>
+              <span id="addModelFile" class="bg-image-name">No file chosen</span>
+              <div class="settings-form-grid">
+                <input id="addModelName" class="text-input" type="text" maxlength="60" placeholder="Model name" aria-label="Model name" />
+                <select id="addModelKind" class="model-select size-select" aria-label="Model type">
+                  <option value="standard">BiRefNet style (1024)</option>
+                  <option value="isnet">IS-Net style (1024)</option>
+                  <option value="u2net">U2-Net style (320)</option>
+                </select>
+                <input id="addModelDesc" class="text-input" type="text" maxlength="200" placeholder="Short description (shown on hover)" aria-label="Model description" />
+                <input id="addModelSize" class="text-input" type="number" min="64" max="4096" value="1024" aria-label="Model input size in pixels" title="Square input size in pixels" />
+              </div>
+              <p class="settings-hint">Import any compatible ONNX background-removal model. Pick the architecture style and square input size listed on the model's page.</p>
+              <div id="customModelList" class="custom-model-list"></div>
+            </div>
           </div>
-          <p class="settings-version hidden" id="appVersion"></p>
         </div>
-        <div class="settings-section">
-          <span class="settings-section-title">GPU acceleration</span>
-          <div class="theme-toggle" id="gpuToggle">
-            <button class="theme-option" data-gpu="auto">Auto</button>
-            <button class="theme-option" data-gpu="on">On</button>
-            <button class="theme-option" data-gpu="off">Off</button>
+
+        <!-- Tab 3: Performance -->
+        <div class="settings-tab-pane" data-settings-pane="performance" role="tabpanel">
+          <div class="settings-two-col">
+            <div class="settings-card">
+              <span class="settings-section-title">GPU Acceleration</span>
+              <div class="theme-toggle" id="gpuToggle">
+                <button class="theme-option" data-gpu="auto">Auto</button>
+                <button class="theme-option" data-gpu="on">On</button>
+                <button class="theme-option" data-gpu="off">Off</button>
+              </div>
+              <p class="settings-hint" id="gpuStatusText"></p>
+              <p class="settings-hint">Auto uses dedicated GPUs and skips slower integrated graphics. Falls back to CPU automatically if a model isn't supported. Applies to the next cutout.</p>
+              <p id="gpuExperimentalNote" class="settings-hint hidden">On Linux, GPU acceleration via WebGPU is experimental (needs Vulkan drivers). Switch On to try it.</p>
+            </div>
+            <div class="settings-card">
+              <span class="settings-section-title">Memory &amp; Speed</span>
+              <div class="settings-field">
+                <span class="settings-label">Low-memory mode</span>
+                <div class="theme-toggle" id="lowMemToggle">
+                  <button class="theme-option" data-lowmem="auto">Auto</button>
+                  <button class="theme-option" data-lowmem="on">On</button>
+                  <button class="theme-option" data-lowmem="off">Off</button>
+                </div>
+                <p class="settings-hint" id="lowMemStatusText"></p>
+              </div>
+              <div class="settings-field">
+                <span class="settings-label">Processing resolution</span>
+                <div class="theme-toggle" id="resToggle">
+                  <button class="theme-option" data-res="auto">Auto</button>
+                  <button class="theme-option" data-res="full">Full</button>
+                  <button class="theme-option" data-res="reduced">Reduced</button>
+                </div>
+                <p class="settings-hint" id="resStatusText"></p>
+              </div>
+              <p class="settings-hint">Auto enables low-memory mode under ~10 GB RAM: frees idle models after 1 min and runs at 75% resolution. Applies to the next cutout.</p>
+            </div>
           </div>
-          <p class="settings-hint" id="gpuStatusText" style="margin: 0"></p>
-          <p class="settings-hint" style="margin: 0">Auto (recommended) uses your graphics card only when it is a dedicated one. Graphics built into the processor are usually slower than the CPU for Cutout, so Auto leaves them off. On and Off override that. If the GPU doesn't work for a model, Cutout switches to the CPU by itself. A change applies to the next cutout.</p>
-          <p id="gpuExperimentalNote" class="settings-hint hidden" style="margin: 0">On Linux, GPU acceleration is experimental. Auto always uses the CPU here; switch On to try it (it needs working Vulkan graphics drivers). Please tell us on Discord how it goes.</p>
         </div>
-        <div class="settings-section">
-          <span class="settings-section-title">Memory and speed</span>
-          <span class="settings-label">Low-memory mode</span>
-          <div class="theme-toggle" id="lowMemToggle">
-            <button class="theme-option" data-lowmem="auto">Auto</button>
-            <button class="theme-option" data-lowmem="on">On</button>
-            <button class="theme-option" data-lowmem="off">Off</button>
+
+        <!-- Tab 4: Appearance & About -->
+        <div class="settings-tab-pane" data-settings-pane="appearance" role="tabpanel">
+          <div class="settings-card-stack">
+            <div class="settings-two-col">
+              <div class="settings-card">
+                <span class="settings-section-title">Theme</span>
+                <div class="theme-toggle" id="themeToggle">
+                  <button data-theme-choice="dark" class="theme-option">Dark</button>
+                  <button data-theme-choice="light" class="theme-option">Light</button>
+                  <button data-theme-choice="system" class="theme-option">System</button>
+                </div>
+                <p class="settings-hint">PhotoCraft Cutout runs entirely on this device. No images or data ever leave your computer.</p>
+              </div>
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-section-title">Updates</span>
+                  <div class="settings-inline-actions">
+                    <button id="checkUpdatesBtn" class="btn btn-ghost btn-small">Check for updates</button>
+                    <button id="openUpdateBtn" class="btn btn-primary btn-small hidden">Download</button>
+                  </div>
+                </div>
+                <p class="settings-hint" id="updateStatus">Cutout only connects to GitHub when you click this button.</p>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <span class="settings-section-title">Custom Themes</span>
+                <div class="settings-inline-actions">
+                  <select id="themeSelect" class="model-select settings-theme-select" aria-label="Custom theme"></select>
+                  <button id="themeEditBtn" class="btn btn-ghost btn-small">Customize&hellip;</button>
+                  <button id="themeImportBtn" class="btn btn-ghost btn-small">Import&hellip;</button>
+                  <button id="themeExportBtn" class="btn btn-ghost btn-small">Export&hellip;</button>
+                </div>
+              </div>
+              <div id="themeEditor" class="theme-editor hidden">
+                <div class="theme-editor-grid">
+                  <div class="theme-editor-col">
+                    <div class="theme-toggle" id="themeBaseToggle">
+                      <button class="theme-option" data-base="dark">Dark base</button>
+                      <button class="theme-option" data-base="light">Light base</button>
+                    </div>
+                    <div class="theme-color-grid">
+                      <label class="theme-color-row"><span>Accent</span><input type="color" id="themeAccent" class="color-input" /></label>
+                      <label class="theme-color-row"><span>Background</span><input type="color" id="themeBackground" class="color-input" /></label>
+                      <label class="theme-color-row"><span>Panels</span><input type="color" id="themePanel" class="color-input" /></label>
+                      <label class="theme-color-row"><span>Text</span><input type="color" id="themeText" class="color-input" /></label>
+                    </div>
+                    <div class="image-picker">
+                      <input id="themeName" class="text-input" type="text" maxlength="40" placeholder="Name this theme" aria-label="Theme name" />
+                      <button id="themeSaveBtn" class="btn btn-ghost btn-small">Save</button>
+                    </div>
+                    <div class="image-picker">
+                      <button id="themeDeleteBtn" class="btn btn-ghost btn-small">Delete saved</button>
+                      <button id="themeResetBtn" class="btn btn-ghost btn-small">Reset</button>
+                    </div>
+                  </div>
+                  <div class="theme-editor-col">
+                    <div class="image-picker">
+                      <button id="themeImageBtn" class="btn btn-ghost btn-small">Choose picture&hellip;</button>
+                      <button id="themeImageRemoveBtn" class="btn btn-ghost btn-small">Remove</button>
+                    </div>
+                    <span id="themeImageName" class="bg-image-name">No picture</span>
+                    <select id="themeFit" class="model-select size-select" aria-label="How the picture fits">
+                      <option value="cover">Fill the window (cover)</option>
+                      <option value="contain">Fit inside the window (contain)</option>
+                      <option value="tile">Tile</option>
+                    </select>
+                    <div class="theme-slider-row">
+                      <span>Blur</span>
+                      <input type="range" id="themeBlur" class="edge-slider" min="0" max="40" step="1" value="0" aria-label="Picture blur" />
+                    </div>
+                    <div class="theme-slider-row">
+                      <span>Dim</span>
+                      <input type="range" id="themeDim" class="edge-slider" min="0" max="90" step="1" value="30" aria-label="Picture dimming" />
+                    </div>
+                    <div class="theme-slider-row">
+                      <span>Glass</span>
+                      <input type="range" id="themeSeeThrough" class="edge-slider" min="0" max="80" step="1" value="20" aria-label="Panel see-through" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card settings-links-card">
+              <div class="settings-card-head">
+                <span class="settings-section-title">Project &amp; Links</span>
+                <p class="settings-version hidden" id="appVersion"></p>
+              </div>
+              <div class="community-links settings-links-grid">
+                <button class="community-link" data-url="https://github.com/Avelgene/photocraft-cutout">
+                  <span>PhotoCraft Cutout GitHub</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
+                </button>
+                <button class="community-link" data-url="https://github.com/Avelgene/photocraft-cutout/releases">
+                  <span>Releases</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
+                </button>
+                <button class="community-link" data-url="https://github.com/storytold/photocraft">
+                  <span>PhotoCraft Editor</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
+                </button>
+                <button class="community-link" data-url="https://github.com/gserect-gif/cutout-app">
+                  <span>Upstream Cutout</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <p class="settings-hint" id="lowMemStatusText" style="margin: 0"></p>
-          <span class="settings-label">Processing resolution</span>
-          <div class="theme-toggle" id="resToggle">
-            <button class="theme-option" data-res="auto">Auto</button>
-            <button class="theme-option" data-res="full">Full</button>
-            <button class="theme-option" data-res="reduced">Reduced</button>
-          </div>
-          <p class="settings-hint" id="resStatusText" style="margin: 0"></p>
-          <p class="settings-hint" style="margin: 0">Low-memory mode is for PCs with little RAM. Auto turns it on below about 10 GB. It starts on the lighter Balanced model, marks the models that use a lot of memory, frees the model after a minute without use, and runs the AI at a reduced resolution. Reduced runs the AI at about 75% of a model's own size: less memory and faster, but very fine detail such as hair can come out a little rougher. A model that can't run at the smaller size uses its own size. While a cutout is being made, Cutout also runs at a lower priority on Windows, so the rest of your PC stays responsive. Changes apply to the next cutout.</p>
-        </div>
-        <div id="modelsSection" class="settings-section hidden">
-          <span class="settings-section-title">Models</span>
-          <div id="modelDownloadList" class="custom-model-list"></div>
-          <p class="settings-hint" style="margin: 0">The Lite installer only includes the Fast model, and the object eraser model is a download too. Downloads come from this version's GitHub release and are checked before they are used. Cutout only goes online when you click Download (and for Check for updates). Your images never leave this computer.</p>
-        </div>
-        <div class="settings-section">
-          <span class="settings-section-title">Updates</span>
-          <button id="checkUpdatesBtn" class="btn btn-ghost btn-small">Check for updates</button>
-          <p class="settings-hint" id="updateStatus" style="margin: 0">Cutout only connects to GitHub when you click this button.</p>
-          <button id="openUpdateBtn" class="btn btn-primary btn-small hidden">Open the download page</button>
-        </div>
-        <div class="settings-section">
-          <span class="settings-section-title">Custom models</span>
-          <p class="settings-hint" style="margin: 0">Add your own ONNX background-removal model. It shows up in the model list next to Fast, Balanced and Best.</p>
-          <button id="addModelChooseBtn" class="btn btn-ghost btn-small">Choose .onnx file&hellip;</button>
-          <span id="addModelFile" class="bg-image-name">No file chosen</span>
-          <input id="addModelName" class="text-input" type="text" maxlength="60" placeholder="Name" aria-label="Model name" />
-          <input id="addModelDesc" class="text-input" type="text" maxlength="200" placeholder="Description (shown when you hover the model)" aria-label="Model description" />
-          <select id="addModelKind" class="model-select size-select" aria-label="Model type">
-            <option value="standard">BiRefNet style (1024)</option>
-            <option value="isnet">IS-Net style (1024)</option>
-            <option value="u2net">U2-Net style (320)</option>
-          </select>
-          <input id="addModelSize" class="text-input" type="number" min="64" max="4096" value="1024" aria-label="Model input size in pixels" />
-          <p class="settings-hint" style="margin: 0">Pick the type your model was trained like, and its square input size (check the model's page). A wrong size or type gives bad cutouts or an error.</p>
-          <button id="addModelBtn" class="btn btn-primary btn-small">Add model</button>
-          <div id="customModelList" class="custom-model-list"></div>
         </div>
       </div>
     </div>

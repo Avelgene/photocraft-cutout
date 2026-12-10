@@ -238,7 +238,246 @@
 }
 
 .pc-port-input {
-  width: 96px !important;
+  width: 82px !important;
   flex: 0 0 auto !important;
+  padding: 4px 7px !important;
+  font-size: 12px !important;
 }
+
+/* Tabbed Settings Modal (no scrollbars) */
+
+.settings-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+}
+
+.settings-tab {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius-sm) - 2px);
+  color: var(--text-1);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.settings-tab:hover {
+  color: var(--text-0);
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.settings-tab.active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.settings-tab-pane {
+  display: none;
+}
+
+.settings-tab-pane.active {
+  display: block;
+}
+
+.settings-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+
+.settings-card .settings-hint {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.settings-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-path-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-sublabel {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.settings-status-line {
+  font-size: 12px !important;
+  color: var(--text-1) !important;
+}
+
+.settings-check-grid {
+  gap: 7px;
+}
+
+.settings-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.settings-models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.settings-form-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 8px;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settings-theme-select {
+  width: 150px;
+}
+
+.settings-links-card .settings-version {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.settings-links-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.settings-links-grid .community-link {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+
+/* Compact 2-column theme editor inside Appearance tab */
+.theme-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.theme-editor-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.theme-color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.theme-color-grid .theme-color-row {
+  gap: 6px;
+  font-size: 12px;
+}
+
+.theme-color-grid .color-input {
+  width: 28px;
+  height: 22px;
+}
+
+.theme-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.theme-slider-row span {
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.theme-slider-row .edge-slider {
+  flex: 1;
+  margin: 0;
+}
+
+/* Keep custom model / download lists tidy if many models are added */
+#modelDownloadList,
+#customModelList {
+  max-height: 150px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#modelDownloadList::-webkit-scrollbar,
+#customModelList::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-card .text-input,
+.settings-card .model-select,
+.settings-card .theme-editor {
+  background: var(--bg-1);
+}
+
+#themeToggle {
+  width: 100%;
+}
+
+#themeToggle .theme-option {
+  flex: 1 1 0;
+  text-align: center;
+}
+
+
 

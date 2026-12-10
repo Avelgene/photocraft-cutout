@@ -2558,10 +2558,36 @@ themeToggle.addEventListener("click", (e) => {
   if (activeTheme) leaveCustomTheme();
 });
 
-settingsBtn.addEventListener("click", () => {
+type SettingsTab = "photocraft" | "models" | "performance" | "appearance";
+
+function setSettingsTab(tab: SettingsTab) {
+  for (const btn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
+    const active = btn.dataset.settingsTab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  }
+  for (const pane of settingsOverlay.querySelectorAll<HTMLElement>(".settings-tab-pane")) {
+    pane.classList.toggle("active", pane.dataset.settingsPane === tab);
+  }
+}
+
+function openSettingsModal(tab?: SettingsTab) {
+  if (tab) setSettingsTab(tab);
   settingsOverlay.classList.remove("hidden");
   void refreshGpuStatus();
   void refreshMemoryStatus();
+  void refreshModelDownloads(false);
+}
+
+for (const tabBtn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
+  tabBtn.addEventListener("click", () => {
+    const tab = tabBtn.dataset.settingsTab as SettingsTab | undefined;
+    if (tab) setSettingsTab(tab);
+  });
+}
+
+settingsBtn.addEventListener("click", () => {
+  openSettingsModal();
 });
 
 settingsCloseBtn.addEventListener("click", () => {
@@ -3625,12 +3651,9 @@ listen<ModelDownloadProgress>("model-download-progress", (event) => {
   renderModelDownloads();
 });
 
-/** Opens Settings and scrolls to the Models section (the "More models..." entry in the picker). */
+/** Opens Settings directly on the Models tab (the "More models..." entry in the picker). */
 function openSettingsAtModels() {
-  settingsOverlay.classList.remove("hidden");
-  void refreshGpuStatus();
-  void refreshModelDownloads(false);
-  window.setTimeout(() => modelsSection.scrollIntoView({ block: "center" }), 50);
+  openSettingsModal("models");
 }
 
 // ---------- Batch contact sheet ----------
@@ -4355,7 +4378,6 @@ const pcHideSourceCheck = document.getElementById("pcHideSourceCheck") as HTMLIn
 const pcAutoInstallCheck = document.getElementById("pcAutoInstallCheck") as HTMLInputElement;
 const pcPortInput = document.getElementById("pcPortInput") as HTMLInputElement;
 const pcReconnectBtn = document.getElementById("pcReconnectBtn") as HTMLButtonElement;
-const photocraftSettingsSection = document.getElementById("photocraftSettingsSection") as HTMLElement;
 
 const pcDropLabel = document.getElementById("pcDropLabel") as HTMLElement;
 const pcDropLaunchBtn = document.getElementById("pcDropLaunchBtn") as HTMLButtonElement;
@@ -4445,10 +4467,13 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
 
   if (status.exePath) {
     pcExePathLabel.textContent = status.exePath;
+    pcExePathLabel.title = status.exePath;
   } else if (pcConfig.exePath) {
     pcExePathLabel.textContent = pcConfig.exePath;
+    pcExePathLabel.title = pcConfig.exePath;
   } else {
     pcExePathLabel.textContent = "Not found automatically — click Choose photocraft.exe…";
+    pcExePathLabel.title = "";
   }
 
   syncPhotoCraftApplyButtons(!!currentResultPath);
@@ -4462,6 +4487,7 @@ function renderPhotoCraftConfig(cfg: PhotoCraftConfig) {
   pcPortInput.value = String(cfg.port || 18492);
   if (cfg.exePath) {
     pcExePathLabel.textContent = cfg.exePath;
+    pcExePathLabel.title = cfg.exePath;
   }
 }
 
@@ -4482,9 +4508,8 @@ async function launchPhotoCraftFlow() {
   } catch (err) {
     const msg = readableError(err);
     showToast(msg, true);
-    // Open Settings directly on the PhotoCraft section so the user can pick photocraft.exe.
-    settingsOverlay.classList.remove("hidden");
-    photocraftSettingsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Open Settings directly on the PhotoCraft tab so the user can pick photocraft.exe.
+    openSettingsModal("photocraft");
   }
 }
 
@@ -4584,8 +4609,7 @@ async function runQuickPhotoCraftRemove(mode: "mask" | "cutout") {
 }
 
 pcStatusPill.addEventListener("click", () => {
-  settingsOverlay.classList.remove("hidden");
-  photocraftSettingsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  openSettingsModal("photocraft");
 });
 
 pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());

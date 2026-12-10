@@ -637,43 +637,48 @@ body {
 }
 
 /* ---------- Settings panel ---------- */
-/* Anchored as a top-right popover near the gear icon, not a centered modal. */
+/* Centered tabbed modal so every section fits cleanly without scrollbars. */
 
 .settings-overlay {
   position: fixed;
   inset: 0;
-  background: transparent;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding-top: 48px;
-  padding-right: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
   z-index: 200;
 }
 
 .settings-panel {
-  width: 280px;
-  max-width: calc(100vw - 40px);
+  width: 680px;
+  max-width: calc(100vw - 32px);
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  padding: 18px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  overflow: visible;
 }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .settings-header h2 {
   font-size: 15px;
   margin: 0;
   color: var(--text-0);
+  flex-shrink: 0;
 }
 
 .settings-row {
@@ -1119,12 +1124,6 @@ body {
 }
 
 /* ---------- Added controls ---------- */
-
-/* The Settings panel got longer (custom models), so it scrolls on short windows. */
-.settings-panel {
-  max-height: calc(100vh - 70px);
-  overflow-y: auto;
-}
 
 .settings-panel > * {
   flex-shrink: 0;

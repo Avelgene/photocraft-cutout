@@ -4,26 +4,30 @@ Offline, model-agnostic AI background remover and companion plugin for [PhotoCra
 
 Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balanced`)**, **U²-Net (`Fast`)**, **LaMa Object Eraser**, and **any custom `.onnx` background-removal model** locally on Windows (DirectML GPU + CPU fallback), macOS, and Linux.
 
-## PhotoCraft Integration
+## Setup & How to Use with PhotoCraft
 
-- **In-menu triggers (`Filter › Plug-ins` in PhotoCraft):**
-  - **Cutout: Mask** — 1-click removes the background on the active layer using whichever model is currently selected in Cutout and applies a **non-destructive Layer Mask**.
-  - **Cutout: Cutout Layer** — 1-click creates a **new transparent cutout layer** directly above the active layer.
-  - **Cutout: Open in Editor** — pulls the active layer into Cutout's full editor so you can switch models, paint with the **touch-up brush**, tweak **edge softness / shrink-grow / defringe**, or use the **Object Eraser**, then click **Apply as Mask** or **Apply as Cutout**.
-- **Model-agnostic:** Always runs your currently active Cutout model (built-in or any custom `.onnx` model added under **Settings › Custom models**).
-- **Zero-config pairing:** Automatically discovers PhotoCraft via `agent-connection.json` (HMAC-SHA256 challenge auth), or click **Launch PhotoCraft** inside Cutout to start `photocraft.exe` with `--control` automatically.
-- **System tray standby:** Closing the window minimizes Cutout to the Windows system tray so PhotoCraft's `Filter › Plug-ins › Cutout: …` entries stay responsive.
+1. **Download & open PhotoCraft Cutout**
+   Grab the latest Windows installer (`PhotoCraft-Cutout_*_x64-setup.exe` Full or `x64-lite-setup.exe` Lite) or portable ZIP from [**Releases**](https://github.com/Avelgene/photocraft-cutout/releases), then launch **PhotoCraft Cutout**.
+2. **Select your `photocraft.exe`**
+   Click the **PhotoCraft** pill in the top-right (or the gear icon → **Settings › PhotoCraft**), click **Choose `photocraft.exe`…**, and select your `photocraft.exe` executable.
+   *(If PhotoCraft is installed in a standard folder it will be auto-detected, and you can override it anytime with **Choose `photocraft.exe`…**.)*
+3. **Launch PhotoCraft from Cutout**
+   Click **Launch PhotoCraft** — Cutout automatically starts `photocraft.exe` with the local control bridge enabled and pairs securely over loopback (`127.0.0.1`).
+4. **Install the PhotoCraft menu plug-ins from the app**
+   Still under **Settings › PhotoCraft**, click **Install Menu Plug-ins (`.wasm`)**.
+   - When PhotoCraft is running and connected, Cutout registers all three plug-ins **live** into PhotoCraft's **Filter › Plug-ins** menu (and auto-registers them on future connections when **Auto-register menu plug-ins** is checked).
+   - You can also click **Save to folder…** to write `cutout-mask.wasm`, `cutout-layer.wasm`, and `cutout-editor.wasm` to any custom directory and point PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** there.
+5. **Choose any AI model & run from PhotoCraft**
+   Select your active model in Cutout's model dropdown (e.g. **Best+ (BiRefNet Full)**, **Best**, **Balanced**, **Fast**, or import your own `.onnx` model under **Settings › Models**). Then in PhotoCraft open **Filter › Plug-ins** and run:
+   - **Cutout: Mask** — 1-click removes the background on the active layer using your selected Cutout model and applies a **non-destructive Layer Mask**.
+   - **Cutout: Cutout Layer** — 1-click creates a **new transparent cutout layer** directly above the active layer.
+   - **Cutout: Open in Editor** — pulls the active layer into Cutout's editor so you can switch models, refine with the **touch-up brush**, adjust **edge softness / shrink-grow / defringe**, or use the **Object Eraser**, then click **Apply as Mask** or **Apply as Cutout**.
 
-### Quick Start with PhotoCraft
-
-1. Download the Windows installer (`PhotoCraft-Cutout_*_x64-lite-setup.exe` or Full) or portable ZIP from **GitHub Releases**.
-2. Open **PhotoCraft Cutout** → **Settings › PhotoCraft integration** → click **Launch PhotoCraft** (or enable AI Integrations in PhotoCraft).
-3. Click **Install Menu Plug-ins (.wasm)** to register `Cutout: Mask`, `Cutout: Cutout Layer`, and `Cutout: Open in Editor` under **Filter › Plug-ins** in PhotoCraft.
-4. Pick your preferred model (e.g., **Best+ / BiRefNet Full** or a custom `.onnx` model) and run directly from PhotoCraft's **Filter › Plug-ins** menu or Cutout's toolbar.
+> **Tip:** Closing PhotoCraft Cutout minimizes it to the Windows system tray (configurable under **Settings › PhotoCraft**) so PhotoCraft's **Filter › Plug-ins › Cutout: …** menu entries keep working in the background.
 
 ### Releasing Windows `.exe` Builds on GitHub
 
-Push a version tag (for example `git tag v2.3.1 && git push origin v2.3.1`) or run **Actions › Build installers › Run workflow** to build and attach:
+Push a version tag (for example `git tag v2.3.3 && git push origin v2.3.3`) or run **Actions › Build installers › Run workflow** to build and attach:
 - Windows NSIS installers (`Full` + `Lite` `.exe`)
 - Windows portable ZIPs (`Full` + `Lite`)
 - PhotoCraft ABI v1 `.wasm` menu trigger plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`)
