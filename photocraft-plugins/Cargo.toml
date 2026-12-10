@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "common",
+    "cutout-mask",
+    "cutout-layer",
+    "cutout-editor",
+]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -37,5 +37,7 @@ Notes:
 | `ureq` (used only for the update check) | MIT or Apache-2.0 |
 | `windows` crate (Microsoft), used to detect graphics cards | MIT or Apache-2.0 |
 | `image` crate | MIT or Apache-2.0 |
+| `arboard` (clipboard image round-trip for PhotoCraft integration) | MIT or Apache-2.0 |
+| `hmac` and `getrandom` (PhotoCraft control protocol challenge authentication) | MIT or Apache-2.0 |
 
-The full dependency list is in `package.json` and `src-tauri/Cargo.toml`.
+The full dependency list is in `package.json`, `src-tauri/Cargo.toml`, and `photocraft-plugins/Cargo.toml`.

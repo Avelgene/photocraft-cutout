@@ -20,6 +20,9 @@ if (-not (Test-Path $modelPath)) {
 Write-Host "Installing frontend dependencies..." -ForegroundColor Cyan
 npm install
 
+Write-Host "Building PhotoCraft WASM menu trigger plug-ins..." -ForegroundColor Cyan
+& "$PSScriptRoot\scripts\build-wasm-plugins.ps1"
+
 Write-Host "Building production app (this compiles Rust from scratch if it's the first build - can take 5-15 minutes)..." -ForegroundColor Cyan
 npm run tauri build
 

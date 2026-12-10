@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cutout",
+  "productName": "PhotoCraft Cutout",
   "version": "2.3.0",
-  "identifier": "com.local.cutout",
+  "identifier": "com.photocraft.cutout",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Cutout",
+        "title": "PhotoCraft Cutout",
         "width": 1180,
         "height": 780,
         "minWidth": 860,
@@ -46,6 +46,9 @@
       "../models/model_fp16.onnx": "models/model_fp16.onnx",
       "../models/u2netp.onnx": "models/u2netp.onnx",
       "../models/isnet-general-use.onnx": "models/isnet-general-use.onnx",
+      "photocraft-plugins/cutout-mask.wasm": "photocraft-plugins/cutout-mask.wasm",
+      "photocraft-plugins/cutout-layer.wasm": "photocraft-plugins/cutout-layer.wasm",
+      "photocraft-plugins/cutout-editor.wasm": "photocraft-plugins/cutout-editor.wasm",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
       "../LICENSE": "LICENSE"
     },

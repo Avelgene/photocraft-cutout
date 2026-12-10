@@ -25,7 +25,8 @@ use tauri::{Emitter, Manager};
 use crate::inference::{self, ModelId};
 use crate::AppError;
 
-const RELEASE_DOWNLOAD_BASE: &str = "https://github.com/gserect-gif/cutout-app/releases/download";
+const RELEASE_DOWNLOAD_BASE: &str =
+    "https://github.com/Avelgene/photocraft-cutout/releases/download";
 
 /// The four bundled models, by the key the frontend uses.
 const BUNDLED_KEYS: [&str; 4] = ["fast", "balanced", "best", "best-plus"];

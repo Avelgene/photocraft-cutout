@@ -5,6 +5,7 @@ mod gpu_detect;
 mod inference;
 mod memstat;
 mod models_dl;
+mod photocraft;
 mod priority;
 mod themes;
 
@@ -112,6 +113,10 @@ enum BatchItemResult {
 /// overwrite each other before being viewed/exported.
 static RESULT_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+pub(crate) fn next_result_id() -> u64 {
+    RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Caches the most recently loaded source image (by path) in memory so
 /// `remove_background` doesn't have to re-read and re-decode the same file
 /// from disk that `load_image` already decoded moments earlier when the
@@ -166,7 +171,7 @@ fn is_cancelled() -> bool {
 /// every `remove_background` call.
 static RESULTS_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-fn results_dir(app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
+pub(crate) fn results_dir(app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
     if let Some(dir) = RESULTS_DIR.get() {
         return Ok(dir);
     }
@@ -348,6 +353,13 @@ fn resolve_model_spec(
     Ok(inference::ModelSpec::bundled(id, resolve_model_path(app, id)))
 }
 
+pub(crate) fn resolve_model_spec_pub(
+    app: &tauri::AppHandle,
+    key: Option<&str>,
+) -> Result<inference::ModelSpec, AppError> {
+    resolve_model_spec(app, key)
+}
+
 /// Sets the GPU mode ("auto", "on" or "off"). It applies from the next cutout.
 #[tauri::command]
 async fn set_gpu_mode(mode: String) {
@@ -505,8 +517,8 @@ struct UpdateInfo {
 }
 
 const LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/gserect-gif/cutout-app/releases/latest";
-const RELEASES_PAGE: &str = "https://github.com/gserect-gif/cutout-app/releases";
+    "https://api.github.com/repos/Avelgene/photocraft-cutout/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/Avelgene/photocraft-cutout/releases";
 
 /// Splits "2.10.1" (or "v2.10.1-beta") into its numbers, so versions compare
 /// as numbers: 2.10 is newer than 2.9.
@@ -667,6 +679,16 @@ fn delete_custom_model(app: tauri::AppHandle, id: String) -> Result<(), AppError
 /// one result is ever meant to exist at a time. Batch mode needs every
 /// result to survive simultaneously until the user exports them all, so its
 /// caller manages result-file lifetime itself instead.
+pub(crate) fn run_removal_pipeline_pub(
+    app: &tauri::AppHandle,
+    path: &str,
+    spec: &inference::ModelSpec,
+    cached: Option<Arc<DynamicImage>>,
+) -> Result<(String, u32, u32, u64), AppError> {
+    clear_cancel_flag();
+    run_removal_pipeline(app, path, spec, cached)
+}
+
 fn run_removal_pipeline(
     app: &tauri::AppHandle,
     path: &str,
@@ -1662,6 +1684,21 @@ pub fn run() {
                 .build(),
         )
         .manage(ImageCache(Mutex::new(None)))
+        .setup(|app| {
+            if let Err(e) = photocraft::setup_tray(app.handle()) {
+                eprintln!("[photocraft] tray icon unavailable (non-fatal): {e}");
+            }
+            photocraft::start_watcher(app.handle().clone());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if photocraft::minimize_to_tray_enabled(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load_image,
             remove_background,
@@ -1699,7 +1736,15 @@ pub fn run() {
             themes::import_theme_image,
             themes::prune_theme_images,
             themes::export_theme,
-            themes::import_theme
+            themes::import_theme,
+            photocraft::photocraft_status,
+            photocraft::photocraft_get_config,
+            photocraft::photocraft_set_config,
+            photocraft::photocraft_launch,
+            photocraft::photocraft_install_plugins,
+            photocraft::photocraft_pull_layer,
+            photocraft::photocraft_apply_result,
+            photocraft::photocraft_quick_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

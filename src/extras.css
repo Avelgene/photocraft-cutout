@@ -142,3 +142,103 @@
   opacity: 0.7;
   font-size: 13px;
 }
+
+/* PhotoCraft integration UI */
+
+.titlebar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pc-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.28);
+  background: rgba(127, 127, 127, 0.12);
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.pc-status-pill:hover {
+  background: rgba(127, 127, 127, 0.22);
+}
+
+.pc-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8e8e93;
+  flex-shrink: 0;
+}
+
+.pc-status-pill.connected {
+  border-color: rgba(52, 199, 89, 0.45);
+  background: rgba(52, 199, 89, 0.14);
+}
+
+.pc-status-pill.connected .pc-status-dot {
+  background: #34c759;
+}
+
+.pc-status-pill.auth_required {
+  border-color: rgba(255, 159, 10, 0.45);
+  background: rgba(255, 159, 10, 0.14);
+}
+
+.pc-status-pill.auth_required .pc-status-dot {
+  background: #ff9f0a;
+}
+
+.pc-drop-bar {
+  margin-top: 18px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.22);
+  background: rgba(127, 127, 127, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.pc-drop-label {
+  font-size: 12px;
+  opacity: 0.85;
+  text-align: center;
+}
+
+.pc-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pc-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pc-checkbox-row input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.pc-port-input {
+  width: 96px !important;
+  flex: 0 0 auto !important;
+}
+

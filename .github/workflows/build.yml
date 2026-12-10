@@ -61,10 +61,18 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+
+      - name: Build PhotoCraft WASM menu trigger plug-ins
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-wasm-plugins.sh
 
       # The AI models are not stored in git, so download them here. They are
       # cached between runs so this only happens once per OS.
@@ -223,7 +231,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: "Cutout ${{ github.ref_name }}"
+          releaseName: "PhotoCraft Cutout ${{ github.ref_name }}"
           releaseDraft: true
           args: ${{ matrix.args }}
 
@@ -282,7 +290,7 @@ jobs:
           Get-ChildItem "$nsis/*.exe" | Format-Table Name, Length
 
       # ---- Portable ZIPs (Windows) ----
-      # The same app without an installer: unzip it anywhere and run Cutout.exe.
+      # The same app without an installer: unzip it anywhere and run PhotoCraft-Cutout.exe.
       # One ZIP has every model (Full), the other only the Fast model (Lite, the
       # rest download from the release). Nothing is installed or registered; the
       # app's settings still live in the user's AppData folder. The exe and
@@ -302,21 +310,24 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
           function New-PortableFolder([string]$tag, [string[]]$models) {
-            $dir = Join-Path $out "$tag/Cutout"
+            $dir = Join-Path $out "$tag/PhotoCraft-Cutout"
             New-Item -ItemType Directory -Force -Path (Join-Path $dir "models") | Out-Null
-            Copy-Item $exe (Join-Path $dir "Cutout.exe")
+            New-Item -ItemType Directory -Force -Path (Join-Path $dir "photocraft-plugins") | Out-Null
+            Copy-Item $exe (Join-Path $dir "PhotoCraft-Cutout.exe")
             if (Test-Path "src-tauri/DirectML.dll") { Copy-Item "src-tauri/DirectML.dll" $dir }
             foreach ($m in $models) { Copy-Item "models/$m" (Join-Path $dir "models") }
+            Copy-Item "src-tauri/photocraft-plugins/*.wasm" (Join-Path $dir "photocraft-plugins")
             foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
               if (Test-Path $f) { Copy-Item $f $dir }
             }
             Set-Content (Join-Path $dir "README.txt") -Encoding ascii -Value @(
-              "Cutout $version (portable)",
+              "PhotoCraft Cutout $version (portable)",
               "",
-              "Run Cutout.exe. Nothing is installed.",
+              "Run PhotoCraft-Cutout.exe. Nothing is installed.",
               "Needs the Microsoft WebView2 runtime (already part of Windows 11 and most Windows 10 PCs).",
+              "Open Settings > PhotoCraft integration to launch PhotoCraft and install the .wasm menu plug-ins.",
               "Settings and downloaded models are kept in your AppData folder, not in this folder.",
-              "https://github.com/gserect-gif/cutout-app"
+              "https://github.com/Avelgene/photocraft-cutout"
             )
             return $dir
           }
@@ -326,17 +337,20 @@ jobs:
           $fullDir = New-PortableFolder 'full' $fullModels
           $liteDir = New-PortableFolder 'lite' @('u2netp.onnx')
 
-          Compress-Archive -Path $fullDir -DestinationPath "$out/Cutout_${version}_x64_portable.zip" -CompressionLevel Optimal
-          Compress-Archive -Path $liteDir -DestinationPath "$out/Cutout_${version}_x64_portable-lite.zip" -CompressionLevel Optimal
+          Compress-Archive -Path $fullDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable.zip" -CompressionLevel Optimal
+          Compress-Archive -Path $liteDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable-lite.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "src-tauri/photocraft-plugins/*.wasm" -DestinationPath "$out/photocraft-cutout-wasm-plugins.zip" -CompressionLevel Optimal
           Get-ChildItem "$out/*.zip" | Format-Table Name, Length
 
-      - name: Add the portable ZIPs to the draft release (Windows)
+      - name: Add the portable ZIPs and WASM plug-ins to the draft release (Windows)
         if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/') && steps.portable.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           draft: true
-          files: portable/*.zip
+          files: |
+            portable/*.zip
+            src-tauri/photocraft-plugins/*.wasm
 
       - name: Add the Lite installer to the draft release (Windows)
         if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/') && steps.lite.outcome == 'success'
