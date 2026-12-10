@@ -24,7 +24,7 @@ env:
     A portable, offline AI background remover for Windows, macOS (Apple Silicon), and Linux — usable independently as a standalone desktop app or as an optional companion plug-in for [PhotoCraft](https://github.com/storytold/photocraft). Forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (`v2.3.0`, MIT); this fork exists to satisfy some personal requirements.
 
     > [!IMPORTANT]
-    > The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray. They cannot run on their own or with upstream Cutout.
+    > The optional PhotoCraft menu plug-ins **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray. They cannot run on their own or with upstream Cutout.
 
     ### Highlights
     - **Refine Cutout:** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate**. Uses **Local AI** by default (no extra download). An optional **AI Matte (ViTMatte-Small, ~104 MB)** engine can be downloaded directly from Hugging Face if you want it (non-commercial dataset terms apply). Manual brushes include a toggleable **Ghost** original-image overlay and unified `Ctrl+Z` / `Ctrl+Y`.

@@ -5,7 +5,7 @@ An offline AI background remover for Windows, macOS (Apple Silicon), and Linux. 
 It runs built-in AI models or your own `.onnx` models locally. There is no installer, account, cloud upload, or resolution limit.
 
 > [!IMPORTANT]
-> The optional PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) require this build of PhotoCraft Cutout ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) to be running in the background or system tray. They cannot run on their own or with upstream Cutout.
+> The optional PhotoCraft menu plug-ins require this build of PhotoCraft Cutout ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) to be running in the background or system tray. They cannot run on their own or with upstream Cutout.
 
 ---
 
