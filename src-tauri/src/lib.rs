@@ -1648,21 +1648,46 @@ async fn prepare_drag_file(
 /// full-resolution pasted image can be tens of millions of bytes, and
 /// JSON-encoding that as a number array is both much slower to
 /// (de)serialize and far larger over the wire than sending raw bytes.
+fn extract_pasted_image_bytes<'a>(
+    body: &'a tauri::ipc::InvokeBody,
+) -> Result<std::borrow::Cow<'a, [u8]>, AppError> {
+    let bytes: std::borrow::Cow<'a, [u8]> = match body {
+        tauri::ipc::InvokeBody::Raw(raw) => std::borrow::Cow::Borrowed(raw.as_slice()),
+        // Defensive fallback if a webview ever falls back from the custom IPC
+        // protocol to `postMessage`, which serializes ArrayBuffer as a JSON
+        // byte array.
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(items)) => {
+            let mut decoded = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(byte) = item.as_u64().and_then(|n| u8::try_from(n).ok()) else {
+                    return Err(AppError::Io("expected a raw image upload".into()));
+                };
+                decoded.push(byte);
+            }
+            std::borrow::Cow::Owned(decoded)
+        }
+        _ => return Err(AppError::Io("expected a raw image upload".into())),
+    };
+
+    if bytes.is_empty() {
+        return Err(AppError::Io("pasted image was empty".into()));
+    }
+    Ok(bytes)
+}
+
 #[tauri::command]
 fn save_pasted_image(
     app: tauri::AppHandle,
     request: tauri::ipc::Request,
 ) -> Result<String, AppError> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err(AppError::Io("expected a raw image upload".into()));
-    };
+    let bytes = extract_pasted_image_bytes(request.body())?;
 
     let dir = results_dir(&app)?.join("pasted");
     std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
 
     let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = dir.join(format!("paste-{n}.png"));
-    std::fs::write(&path, bytes).map_err(|e| AppError::Io(e.to_string()))?;
+    std::fs::write(&path, bytes.as_ref()).map_err(|e| AppError::Io(e.to_string()))?;
 
     Ok(path.display().to_string())
 }
@@ -1896,3 +1921,30 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_pasted_image_bytes_accepts_raw_and_json_array_fallback() {
+        let raw = tauri::ipc::InvokeBody::Raw(vec![0x89, 0x50, 0x4E, 0x47]);
+        assert_eq!(
+            extract_pasted_image_bytes(&raw).unwrap().as_ref(),
+            &[0x89, 0x50, 0x4E, 0x47]
+        );
+
+        let json_arr = tauri::ipc::InvokeBody::Json(serde_json::json!([137, 80, 78, 71]));
+        assert_eq!(
+            extract_pasted_image_bytes(&json_arr).unwrap().as_ref(),
+            &[0x89, 0x50, 0x4E, 0x47]
+        );
+
+        let invalid = tauri::ipc::InvokeBody::Json(serde_json::json!({ "not": "bytes" }));
+        assert!(extract_pasted_image_bytes(&invalid).is_err());
+
+        let empty = tauri::ipc::InvokeBody::Raw(Vec::new());
+        assert!(extract_pasted_image_bytes(&empty).is_err());
+    }
+}
+
