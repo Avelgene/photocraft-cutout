@@ -1,17 +1,12 @@
-//! On-demand model downloads, for the Lite installer.
+//! On-demand model downloads directly from upstream sources.
 //!
-//! The Lite installer contains only the Fast model. The other bundled models
-//! (Balanced, Best, Best+) are downloaded from the GitHub release of the same
-//! version when the user clicks Download in Settings. Nothing is downloaded
-//! unless the user asks for it. The Full installer ships every model, so on a
-//! Full install this code is never needed.
-//!
-//! How it works: the release carries a small `models-manifest.json` (built by
-//! the GitHub workflow) that lists each model file with its size and SHA-256.
-//! Cutout reads it, streams the model file into a `.part` file with progress,
-//! checks the size and the SHA-256, and only then moves it into place. A
-//! failed, cancelled or corrupted download never leaves a half-written model
-//! behind.
+//! Portable Lite ships only the Fast model, and optional specialty models such
+//! as AI Matte (ViTMatte-Small) are never redistributed in PhotoCraft Cutout
+//! releases. When the user clicks Download in Settings > Models, the app
+//! streams the file directly from its upstream Hugging Face or GitHub source
+//! into a `.part` file with progress, verifies the exact byte size and SHA-256
+//! checksum, and only then moves it into `data/models/`. A failed, cancelled,
+//! or corrupted download never leaves a partial file behind.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -25,18 +20,74 @@ use tauri::Emitter;
 use crate::inference::{self, ModelId};
 use crate::AppError;
 
-const RELEASE_DOWNLOAD_BASE: &str =
-    "https://github.com/Avelgene/photocraft-cutout/releases/download";
-
-/// The four bundled models, by the key the frontend uses.
+/// The four bundled cutout models, by the key the frontend uses.
 const BUNDLED_KEYS: [&str; 4] = ["fast", "balanced", "best", "best-plus"];
 
 /// The object-eraser model has its own key. It is downloaded the same way as
 /// the cutout models (and listed with them in Settings > Models).
 pub const ERASER_KEY: &str = "eraser";
 
-/// Optional AI Matting (ViTMatte) model for Refine Cutout's prompt-aware matting mode.
+/// Optional AI Matting (ViTMatte-Small) model for Refine Cutout's prompt-aware
+/// matting mode. Downloaded directly from Hugging Face (never redistributed).
 pub const REFINER_KEY: &str = "refiner";
+
+struct UpstreamModel {
+    key: &'static str,
+    url: &'static str,
+    size: u64,
+    sha256: &'static str,
+}
+
+/// Pinned upstream model downloads with verified byte lengths and SHA-256
+/// checksums so PhotoCraft Cutout never needs to re-host model weights on its
+/// own GitHub Releases.
+const UPSTREAM_MODELS: &[UpstreamModel] = &[
+    UpstreamModel {
+        key: "fast",
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
+        size: 4_574_861,
+        sha256: "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+    },
+    UpstreamModel {
+        key: "balanced",
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+        size: 178_648_008,
+        sha256: "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+    },
+    UpstreamModel {
+        key: "best",
+        url: "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx",
+        size: 224_005_088,
+        sha256: "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+    },
+    UpstreamModel {
+        key: "best-plus",
+        url: "https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx",
+        size: 489_666_272,
+        sha256: "3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09",
+    },
+    UpstreamModel {
+        key: ERASER_KEY,
+        url: "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
+        size: 208_044_816,
+        sha256: "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+    },
+    // Direct ONNX export of hustvl/vitmatte-small-composition-1k by Hugging Face's
+    // transformers.js maintainer (Xenova), pinned to commit 5e04250c.
+    UpstreamModel {
+        key: REFINER_KEY,
+        url: "https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/5e04250c42d7a03dc125b13adb415a47584ec60b/onnx/model.onnx",
+        size: 103_885_865,
+        sha256: "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225",
+    },
+];
+
+fn upstream_for_key(key: &str) -> Result<&'static UpstreamModel, AppError> {
+    UPSTREAM_MODELS
+        .iter()
+        .find(|m| m.key == key)
+        .ok_or_else(|| AppError::Io("Unknown model.".into()))
+}
 
 /// Set when the user clicks Cancel on a running download.
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -65,19 +116,19 @@ pub fn downloaded_file(app: &tauri::AppHandle, filename: &str) -> Option<PathBuf
 }
 
 /// Where a downloaded copy of a bundled model would be, if it exists. Used by
-/// `resolve_model_path` in lib.rs after the installer's own copy.
+/// `resolve_model_path` in lib.rs after the portable folder's bundled copy.
 pub fn downloaded_path(app: &tauri::AppHandle, model: ModelId) -> Option<PathBuf> {
     downloaded_file(app, model.filename())
 }
 
-/// One bundled model, as the Settings screen shows it.
+/// One bundled or optional model, as the Settings screen shows it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundledModelStatus {
     key: String,
-    /// The model file is on this computer (from the installer or a download).
+    /// The model file is on this computer (bundled or downloaded).
     installed: bool,
-    /// The file is a download (so it can be removed again to free the space).
+    /// The file is a download (so it can be removed again to free disk space).
     downloaded: bool,
 }
 
@@ -145,50 +196,16 @@ fn http_agent() -> ureq::Agent {
 fn explain(error: ureq::Error, what: &str) -> AppError {
     match error {
         ureq::Error::StatusCode(404) => AppError::Io(format!(
-            "{what} isn't published for this version of PhotoCraft Cutout yet. Check your connection and try again later, or use the Full installer."
+            "{what} couldn't be found at its upstream host. Check your connection and try again later, or import a local .onnx file under Settings > Models."
         )),
         other => AppError::Io(format!("Couldn't download {what}: {other}")),
     }
 }
 
-/// Asks the release for the model's file name, size and SHA-256.
-fn read_manifest_entry(tag: &str, key: &str) -> Result<(String, u64, String), AppError> {
-    let url = format!("{RELEASE_DOWNLOAD_BASE}/{tag}/models-manifest.json");
-    let mut response = http_agent()
-        .get(&url)
-        .header("User-Agent", "Cutout-model-download")
-        .call()
-        .map_err(|e| explain(e, "the model list"))?;
-    let text = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|e| AppError::Io(format!("Couldn't read the model list: {e}")))?;
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AppError::Io(format!("The model list wasn't understood: {e}")))?;
-
-    let entry = json["models"]
-        .as_array()
-        .and_then(|list| list.iter().find(|m| m["key"].as_str() == Some(key)))
-        .ok_or_else(|| AppError::Io("This model isn't in the release's model list.".into()))?;
-
-    let asset = entry["asset"].as_str().map(str::to_string);
-    let size = entry["size"].as_u64();
-    let sha256 = entry["sha256"].as_str().map(|s| s.to_ascii_lowercase());
-    match (asset, size, sha256) {
-        (Some(asset), Some(size), Some(sha256))
-            if !asset.contains('/') && !asset.contains('\\') && size > 0 && sha256.len() == 64 =>
-        {
-            Ok((asset, size, sha256))
-        }
-        _ => Err(AppError::Io("The release's model list is incomplete.".into())),
-    }
-}
-
 fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Result<(), AppError> {
-    let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
-    emit(app, key, "starting", 0, 0);
+    let source = upstream_for_key(key)?;
+    emit(app, key, "starting", 0, source.size);
 
-    let (asset, expected_size, expected_sha) = read_manifest_entry(&tag, key)?;
     if CANCEL.load(Ordering::SeqCst) {
         return Err(AppError::Cancelled);
     }
@@ -198,10 +215,9 @@ fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Resul
     let final_path = dir.join(filename);
     let part_path = dir.join(format!("{filename}.part"));
 
-    let url = format!("{RELEASE_DOWNLOAD_BASE}/{tag}/{asset}");
     let mut response = http_agent()
-        .get(&url)
-        .header("User-Agent", "Cutout-model-download")
+        .get(source.url)
+        .header("User-Agent", "PhotoCraft-Cutout-model-download")
         .call()
         .map_err(|e| explain(e, "the model"))?;
     let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
@@ -231,21 +247,22 @@ fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Resul
             })?;
             downloaded += read as u64;
             if last_emit.elapsed() >= Duration::from_millis(120) {
-                emit(app, key, "downloading", downloaded, expected_size);
+                emit(app, key, "downloading", downloaded, source.size);
                 last_emit = Instant::now();
             }
         }
         file.flush().map_err(|e| AppError::Io(e.to_string()))?;
         drop(file);
 
-        emit(app, key, "verifying", downloaded, expected_size);
-        if downloaded != expected_size {
+        emit(app, key, "verifying", downloaded, source.size);
+        if downloaded != source.size {
             return Err(AppError::Io(format!(
-                "The download is incomplete ({downloaded} of {expected_size} bytes). Please try again."
+                "The download is incomplete ({downloaded} of {} bytes). Please try again.",
+                source.size
             )));
         }
         let actual_sha = format!("{:x}", hasher.finalize());
-        if actual_sha != expected_sha {
+        if actual_sha != source.sha256 {
             return Err(AppError::Io(
                 "The downloaded file is damaged (its checksum doesn't match). Please try again."
                     .into(),
@@ -267,7 +284,7 @@ fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Resul
         AppError::Io(format!("Couldn't save the model file: {e}"))
     })?;
 
-    emit(app, key, "done", expected_size, expected_size);
+    emit(app, key, "done", source.size, source.size);
     Ok(())
 }
 
@@ -315,8 +332,8 @@ pub fn cancel_model_download() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-/// Deletes a model that was downloaded, to free the disk space. Models that
-/// came with the installer are not touched.
+/// Deletes a model that was downloaded, to free disk space. Models bundled
+/// inside the portable folder's `models/` directory are not touched.
 #[tauri::command]
 pub fn delete_downloaded_model(app: tauri::AppHandle, key: String) -> Result<(), AppError> {
     let filename = filename_for_key(&key)?;
@@ -325,4 +342,25 @@ pub fn delete_downloaded_model(app: tauri::AppHandle, key: String) -> Result<(),
         std::fs::remove_file(&path).map_err(|e| AppError::Io(e.to_string()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_supported_keys_have_valid_pinned_upstream_sources() {
+        for key in ["fast", "balanced", "best", "best-plus", ERASER_KEY, REFINER_KEY] {
+            let src = upstream_for_key(key).expect("every supported key must have an upstream entry");
+            assert!(filename_for_key(key).is_ok());
+            assert!(src.url.starts_with("https://"), "URL for {key} must use HTTPS");
+            assert!(src.size > 1_000_000, "expected size for {key} looks too small");
+            assert_eq!(src.sha256.len(), 64, "SHA-256 for {key} must be 64 hex chars");
+            assert!(
+                src.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "SHA-256 for {key} must be lowercase hex"
+            );
+        }
+        assert!(upstream_for_key("unknown").is_err());
+    }
 }

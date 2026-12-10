@@ -112,10 +112,10 @@ PhotoCraft Cutout bridges local ONNX AI models directly into [PhotoCraft](https:
 
 ### Optional Specialty Models
 
-Downloadable on demand into `data/models/` under **Settings › Models**:
+Downloaded on demand directly from their upstream Hugging Face / GitHub sources into `data/models/` under **Settings › Models** (SHA-256 verified):
 
 - **Object Eraser (LaMa):** Bundled in Windows **Portable Full**; downloadable for **Portable Lite**, macOS, and Linux.
-- **AI Matting (ViTMatte-Small, ~104 MB):** Optional trimap matting engine for **Refine Cutout › AI Matte**.
+- **AI Matting (ViTMatte-Small, ~104 MB):** Optional trimap matting engine for **Refine Cutout › AI Matte**. Not bundled or redistributed — downloaded directly from Hugging Face (`Xenova/vitmatte-small-composition-1k`, exported from `hustvl/vitmatte-small-composition-1k`; non-commercial dataset terms apply).
 
 ### Importing Custom `.onnx` Models
 

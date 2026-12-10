@@ -1,14 +1,12 @@
 name: Build portable releases
 
-# Builds portable releases of PhotoCraft Cutout for Windows (x64 ZIPs),
-# macOS (Apple Silicon .app ZIP), and Linux (x86_64 AppImage). No installers.
+# Builds portable-only releases of PhotoCraft Cutout for Windows (x64 ZIPs),
+# macOS (Apple Silicon .app ZIP), and Linux (x86_64 AppImage).
 #
-# - Run manually: GitHub > Actions > "Build portable releases" > Run workflow.
-# - Push a tag like v2.5.0 (or dispatch on a tag) to create a DRAFT GitHub
-#   Release with all portable packages, WASM plug-ins, and model assets attached.
-#
-# macOS on Intel is not built: the prebuilt ONNX Runtime that the `ort` crate
-# downloads has no Intel-Mac version.
+# Releases contain ONLY the portable packages (plus GitHub's automatic source
+# code archives) — on-demand models (including ViTMatte-Small) download
+# directly from their upstream Hugging Face / GitHub sources with pinned
+# SHA-256 verification and are not re-hosted on GitHub Releases.
 
 on:
   workflow_dispatch:
@@ -18,6 +16,29 @@ on:
 
 permissions:
   contents: write
+
+env:
+  RELEASE_BODY: |
+    ## PhotoCraft Cutout ${{ github.ref_name }} (Portable)
+
+    A portable, offline AI background remover and optional companion plug-in for [PhotoCraft](https://github.com/storytold/photocraft), forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (MIT). Works both independently as a standalone desktop app and integrated with PhotoCraft's **Filter › Plug-ins** menu.
+
+    > [!IMPORTANT]
+    > If you use the PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`), they **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray. They cannot run on their own or with upstream Cutout.
+
+    ### Highlights
+    - **Portable-Only & Self-Contained:** No installer. All settings, models, themes, WebView profile, window state, cache, and logs are stored locally inside the folder's `data/` directory.
+    - **Refine Cutout:** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate** using **Local AI** (default) or optional **AI Matte (ViTMatte, ~104 MB)** downloaded directly from Hugging Face. Manual brushes include a toggleable **Ghost** original-image overlay.
+    - **PhotoCraft Integration (Optional):** Automatic plug-in status detection with one-click **Install**, **Update**, or **Reinstall** for **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** using whichever built-in or custom `.onnx` model is active.
+
+    ### Downloads
+    - **Windows Full (Recommended):** `PhotoCraft-Cutout_*_x64_portable.zip` — extract anywhere and run `PhotoCraft-Cutout.exe` (includes all four cutout models + LaMa Object Eraser).
+    - **Windows Lite:** `PhotoCraft-Cutout_*_x64_portable-lite.zip` — bundles **Fast**; download extra models on demand directly from their upstream sources under **Settings › Models** (SHA-256 verified).
+    - **macOS (Apple Silicon):** `PhotoCraft-Cutout_*_aarch64_macos-portable.zip`
+    - **Linux (`x86_64`):** `PhotoCraft.Cutout_*_amd64.AppImage`
+
+    > [!NOTE]
+    > Release binaries are not code-signed or Apple-notarized, so Windows SmartScreen or macOS Gatekeeper may display a security warning on launch.
 
 jobs:
   build:
@@ -101,8 +122,7 @@ jobs:
             fi
           done
 
-      # Optional Object Eraser model (LaMa, Apache-2.0). Included in the Windows
-      # Full portable ZIP and published in models-manifest.json for Lite / macOS / Linux.
+      # Optional Object Eraser model (LaMa, Apache-2.0) for the Windows Portable Full ZIP.
       - name: Get the object eraser model (Windows)
         id: eraser
         if: matrix.os == 'windows-latest'
@@ -119,28 +139,6 @@ jobs:
           if [ "$size" -lt 50000000 ]; then
             rm -f models/lama_fp32.onnx
             echo "lama_fp32.onnx is too small, the download probably failed" >&2
-            exit 1
-          fi
-
-      # Optional AI Matting (ViTMatte-Small, MIT code / Apache-2.0 weights) for
-      # Refine Cutout's "AI Matte" engine. Published as an on-demand download in
-      # models-manifest.json so it never bloats the portable ZIPs.
-      - name: Get the optional AI Matting model (Windows)
-        id: refiner
-        if: matrix.os == 'windows-latest'
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p models
-          if [ ! -s models/vitmatte_small.onnx ]; then
-            curl -L --fail --retry 3 --retry-delay 5 -o models/vitmatte_small.onnx "https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/main/onnx/model.onnx"
-          fi
-          size=$(wc -c < models/vitmatte_small.onnx)
-          echo "vitmatte_small.onnx: $size bytes"
-          if [ "$size" -lt 50000000 ]; then
-            rm -f models/vitmatte_small.onnx
-            echo "vitmatte_small.onnx is too small, the download probably failed" >&2
             exit 1
           fi
 
@@ -199,20 +197,20 @@ jobs:
             Set-Content (Join-Path $dir "README.txt") -Encoding ascii -Value @(
               "PhotoCraft Cutout $version (portable)",
               "",
-              "Unzip this folder anywhere and run PhotoCraft-Cutout.exe. Nothing is installed.",
+              "Extract this folder anywhere and run PhotoCraft-Cutout.exe. Nothing is installed.",
               "All settings, downloaded models, custom models, themes, cache, window state,",
               "and logs are stored locally inside the 'data' subfolder next to the executable.",
               "",
               "Requires the Microsoft WebView2 runtime (preinstalled on Windows 11 and most Windows 10 PCs).",
               "",
-              "PhotoCraft Setup:",
+              "PhotoCraft Setup (Optional):",
               "1. Open Settings > PhotoCraft and click 'Choose photocraft.exe...' to select your PhotoCraft executable.",
               "2. Click 'Launch PhotoCraft' to start PhotoCraft with the local control bridge enabled.",
               "3. Click 'Install Menu Plug-ins (.wasm)' to register Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor.",
               "",
               "IMPORTANT: The PhotoCraft .wasm menu plug-ins require this build of PhotoCraft Cutout",
               "(https://github.com/Avelgene/photocraft-cutout) running in the background or system tray.",
-              "They do not work standalone or with upstream Cutout.",
+              "They cannot run on their own or with upstream Cutout.",
               "",
               "https://github.com/Avelgene/photocraft-cutout"
             )
@@ -226,72 +224,17 @@ jobs:
 
           Compress-Archive -Path $fullDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable.zip" -CompressionLevel Optimal
           Compress-Archive -Path $liteDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable-lite.zip" -CompressionLevel Optimal
-          Compress-Archive -Path "src-tauri/photocraft-plugins/*.wasm" -DestinationPath "$out/photocraft-cutout-wasm-plugins.zip" -CompressionLevel Optimal
           Get-ChildItem "$out/*.zip" | Format-Table Name, Length
 
-      # Publish on-demand models + SHA-256 manifest for Portable Lite, macOS,
-      # Linux, and optional AI Matte (ViTMatte) downloads.
-      - name: Publish the model files and manifest (Windows)
-        id: modelassets
-        if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $out = "model-assets"
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $map = @(
-            @{ key = 'fast';      file = 'u2netp.onnx' },
-            @{ key = 'balanced';  file = 'isnet-general-use.onnx' },
-            @{ key = 'best';      file = 'model.onnx' },
-            @{ key = 'best-plus'; file = 'model_fp16.onnx' }
-          )
-          $entries = @()
-          foreach ($m in $map) {
-            $asset = "cutout-model-$($m.key).onnx"
-            Copy-Item "models/$($m.file)" "$out/$asset"
-            $item = Get-Item "$out/$asset"
-            $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
-            $entries += [ordered]@{ key = $m.key; asset = $asset; size = $item.Length; sha256 = $hash }
-          }
-          if (Test-Path "models/lama_fp32.onnx") {
-            $asset = "cutout-model-eraser.onnx"
-            Copy-Item "models/lama_fp32.onnx" "$out/$asset"
-            $item = Get-Item "$out/$asset"
-            $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
-            $entries += [ordered]@{ key = 'eraser'; asset = $asset; size = $item.Length; sha256 = $hash }
-          }
-          if (Test-Path "models/vitmatte_small.onnx") {
-            $asset = "cutout-model-refiner.onnx"
-            Copy-Item "models/vitmatte_small.onnx" "$out/$asset"
-            $item = Get-Item "$out/$asset"
-            $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
-            $entries += [ordered]@{ key = 'refiner'; asset = $asset; size = $item.Length; sha256 = $hash }
-          }
-          @{ models = $entries } | ConvertTo-Json -Depth 5 | Set-Content "$out/models-manifest.json" -Encoding ascii
-          Get-Content "$out/models-manifest.json"
-
-      - name: Attach Windows portable ZIPs and model assets to draft release
+      - name: Attach Windows portable ZIPs to draft release
         if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: PhotoCraft Cutout ${{ github.ref_name }}
           draft: true
-          body: |
-            ## PhotoCraft Cutout ${{ github.ref_name }} (Portable)
-
-            Model-agnostic offline AI background remover & companion plugin for [PhotoCraft](https://github.com/storytold/photocraft) (BiRefNet Full, BiRefNet Lite, IS-Net, U²-Net, LaMa Object Eraser, optional ViTMatte AI Matting, and custom `.onnx` models).
-
-            > **Important:** The PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** (`Avelgene/photocraft-cutout`) running in the background or system tray — they do not work standalone or with upstream Cutout.
-
-            ### Quick Setup (Windows Portable)
-            1. Download `PhotoCraft-Cutout_*_x64_portable.zip` (**Full**, all cutout models + Object Eraser offline) or `PhotoCraft-Cutout_*_x64_portable-lite.zip` (**Lite**, downloads extra models on demand), unzip anywhere, and run `PhotoCraft-Cutout.exe`.
-            2. All settings, downloaded models, custom models, themes, cache, and logs are stored locally inside the folder's `data/` directory.
-            3. Open **Settings › PhotoCraft** → click **Choose `photocraft.exe`…** → click **Launch PhotoCraft** → click **Install Menu Plug-ins (`.wasm`)**.
-          files: |
-            portable/*.zip
-            src-tauri/photocraft-plugins/*.wasm
-            model-assets/*
+          body: ${{ env.RELEASE_BODY }}
+          files: portable/*.zip
 
       # ---- macOS (Apple Silicon) portable build ----
       - name: Build portable app (macOS)
@@ -314,6 +257,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: PhotoCraft Cutout ${{ github.ref_name }}
           draft: true
+          body: ${{ env.RELEASE_BODY }}
           files: portable/*.zip
 
       # ---- Linux portable AppImage build ----
@@ -398,6 +342,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: PhotoCraft Cutout ${{ github.ref_name }}
           draft: true
+          body: ${{ env.RELEASE_BODY }}
           files: src-tauri/target/release/bundle/appimage/*.AppImage
 
       - name: Upload portable package
