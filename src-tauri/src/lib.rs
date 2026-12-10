@@ -7,6 +7,7 @@ mod memstat;
 mod models_dl;
 mod photocraft;
 mod priority;
+mod refiner;
 mod themes;
 
 use std::path::PathBuf;
@@ -389,6 +390,25 @@ fn memory_status() -> inference::MemoryStatus {
 /// downloaded (see models_dl.rs), or, while developing, in `../models/`.
 fn resolve_eraser_path(app: &tauri::AppHandle) -> PathBuf {
     let filename = eraser::ERASER_FILE;
+
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let bundled = resource_dir.join("models").join(filename);
+        if bundled.exists() {
+            return bundled;
+        }
+    }
+
+    if let Some(downloaded) = models_dl::downloaded_file(app, filename) {
+        return downloaded;
+    }
+
+    PathBuf::from("../models").join(filename)
+}
+
+/// Where the optional AI Matting (ViTMatte) model lives: bundled resource dir,
+/// downloaded models dir (Settings > Models), or `../models/` during dev.
+pub(crate) fn resolve_refiner_path(app: &tauri::AppHandle) -> PathBuf {
+    let filename = refiner::REFINER_FILE;
 
     if let Ok(resource_dir) = app.path().resource_dir() {
         let bundled = resource_dir.join("models").join(filename);
@@ -1347,6 +1367,105 @@ async fn apply_touchup(
     .map_err(|e| AppError::Io(format!("touch-up task panicked: {e}")))?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefineCutoutResult {
+    result_path: String,
+    engine: String,
+    elapsed_ms: u64,
+}
+
+/// Re-evaluates highlighted regions of a cutout using either:
+/// - `"local"` (default): crops around the highlights, runs the active model at
+///   high local resolution, and snaps edges with color-guided filtering.
+/// - `"vitmatte"`: builds a trimap from the cutout + highlights and runs the
+///   optional `vitmatte_small.onnx` matting model.
+/// Writes a new PNG snapshot so Undo/Redo works identically to manual brush strokes.
+#[tauri::command]
+async fn refine_cutout(
+    app: tauri::AppHandle,
+    image_path: String,
+    result_path: String,
+    strokes: Vec<refiner::RefineStroke>,
+    engine: Option<String>,
+    model: Option<String>,
+) -> Result<RefineCutoutResult, AppError> {
+    if strokes.is_empty() {
+        return Err(AppError::Io(
+            "Highlight an area on the Original image first, then press Re-evaluate.".into(),
+        ));
+    }
+    if !std::path::Path::new(&result_path).exists() {
+        return Err(AppError::Io(
+            "The processed image is no longer available. Try removing the background again.".into(),
+        ));
+    }
+
+    let engine_key = match engine.as_deref().unwrap_or("local") {
+        "vitmatte" => "vitmatte".to_string(),
+        _ => "local".to_string(),
+    };
+
+    let spec = if engine_key == "local" {
+        Some(resolve_model_spec(&app, model.as_deref())?)
+    } else {
+        None
+    };
+
+    let vitmatte_path = if engine_key == "vitmatte" {
+        let p = resolve_refiner_path(&app);
+        if !p.exists() {
+            return Err(AppError::Io(
+                "The AI Matting (ViTMatte) model isn't installed yet. Download it under Settings > Models."
+                    .into(),
+            ));
+        }
+        Some(p)
+    } else {
+        None
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let _prio = priority::lower_while_running();
+        let started = Instant::now();
+
+        let loaded = image_ops::load_image(&image_path)?;
+        let mut rgba = image::open(&result_path)
+            .map_err(|e| AppError::DecodeFailed(format!("result image: {e}")))?
+            .to_rgba8();
+
+        if let Some(ref vm_path) = vitmatte_path {
+            refiner::refine_vitmatte(vm_path, &loaded.image, &mut rgba, &strokes)?;
+            if inference::low_memory_active() {
+                inference::forget_model(vm_path);
+            }
+        } else if let Some(ref model_spec) = spec {
+            refiner::refine_local(model_spec, &loaded.image, &mut rgba, &strokes)?;
+        }
+
+        let dir = results_dir(&app)?.join("touchup");
+        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+        let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let new_path = dir.join(format!("touchup-{}-{n}.png", std::process::id()));
+
+        DynamicImage::ImageRgba8(rgba)
+            .save_with_format(&new_path, image::ImageFormat::Png)
+            .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
+
+        if let Ok(mut files) = TOUCHUP_FILES.lock() {
+            files.push(new_path.clone());
+        }
+
+        Ok(RefineCutoutResult {
+            result_path: new_path.display().to_string(),
+            engine: engine_key,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("refine task panicked: {e}")))?
+}
+
 /// Deletes every file written by the touch-up brush.
 #[tauri::command]
 fn clear_touchups() {
@@ -1713,6 +1832,7 @@ pub fn run() {
             preview_cutout,
             save_pasted_image,
             apply_touchup,
+            refine_cutout,
             clear_touchups,
             keep_touchup,
             generate_result_thumbnail,

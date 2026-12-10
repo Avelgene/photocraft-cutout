@@ -343,7 +343,7 @@
               <button class="theme-option" data-sheetbg="dark">Dark</button>
             </div>
             <span id="sheetFlagCount" class="batch-flag-count"></span>
-            <button id="sheetFixBtn" class="btn btn-primary btn-small" disabled title="Open the flagged images one after another in the touch-up brush">Touch up flagged</button>
+            <button id="sheetFixBtn" class="btn btn-primary btn-small" disabled title="Open the flagged images one after another in Refine Cutout">Refine flagged</button>
           </div>
         </div>
 
@@ -386,6 +386,7 @@
             <div class="pane-frame zoomable" id="originalFrame">
               <img id="originalImg" alt="Original image" draggable="false" />
               <canvas id="eraseCanvas" class="touchup-canvas hidden"></canvas>
+              <canvas id="refineCanvas" class="touchup-canvas hidden"></canvas>
             </div>
           </div>
 
@@ -398,6 +399,7 @@
           <div class="canvas-pane">
             <span class="pane-label">Result</span>
             <div class="pane-frame checkerboard zoomable" id="resultFrame">
+              <img id="resultGhostImg" class="result-ghost-img hidden" alt="" draggable="false" />
               <img id="resultImg" alt="Background removed result" class="hidden" draggable="false" />
               <canvas id="touchupCanvas" class="touchup-canvas hidden"></canvas>
               <img id="compareImg" class="compare-img hidden" alt="Original image, for comparing" draggable="false" />
@@ -413,19 +415,38 @@
           </div>
         </div>
 
-        <div id="touchupBar" class="touchup-bar hidden">
-          <div class="theme-toggle" id="brushModeToggle">
-            <button class="theme-option active" data-brush="restore">Restore</button>
-            <button class="theme-option" data-brush="erase">Erase</button>
+        <div id="touchupBar" class="touchup-bar refine-bar hidden">
+          <div class="theme-toggle" id="brushModeToggle" title="Choose AI highlight mode (paint on Original) or manual pixel brush (paint on Result)">
+            <button class="theme-option active" data-brush="keep" title="Highlight missed subject parts on Original, then press Re-evaluate">Keep (AI)</button>
+            <button class="theme-option" data-brush="drop" title="Highlight leftover background on Original, then press Re-evaluate">Drop (AI)</button>
+            <button class="theme-option" data-brush="restore" title="Manually paint on Result to restore pixels">Brush +</button>
+            <button class="theme-option" data-brush="erase" title="Manually paint on Result to erase pixels">Brush &minus;</button>
+          </div>
+          <div class="theme-toggle" id="refineEngineToggle" title="Engine used when pressing Re-evaluate">
+            <button class="theme-option active" data-refine-engine="local" title="Re-run your active AI model on a zoomed crop with color-guided edge snapping (no extra download)">Local AI</button>
+            <button class="theme-option" data-refine-engine="vitmatte" title="Use the optional ViTMatte AI Matting model (~104 MB download) for fine hair and low-contrast edges">AI Matte</button>
           </div>
           <label class="touchup-size">
             <span>Size</span>
-            <input type="range" id="brushSize" class="edge-slider" min="6" max="120" value="30" aria-label="Brush size" />
+            <input type="range" id="brushSize" class="edge-slider" min="6" max="120" value="36" aria-label="Brush size" />
           </label>
+          <div id="refineAiActions" class="refine-ai-actions">
+            <button id="refineClearBtn" class="btn btn-ghost btn-small" disabled title="Clear green/red highlights">Clear</button>
+            <button id="refineApplyBtn" class="btn btn-primary btn-small" disabled title="Re-evaluate highlighted areas with AI">Re-evaluate</button>
+          </div>
+          <button id="ghostOverlayBtn" class="btn btn-ghost btn-small hidden active-tool" title="Show a faint copy of the Original behind Result so you never paint blind">Ghost</button>
           <button id="touchupUndoBtn" class="btn btn-ghost btn-small" disabled>Undo</button>
           <button id="touchupRedoBtn" class="btn btn-ghost btn-small" disabled>Redo</button>
-          <span class="touchup-hint">Restore brings back what the AI removed. Erase removes what it kept. Keys: [ ] size, E swap, Ctrl+Z undo.</span>
+          <span id="touchupHint" class="touchup-hint">Highlight missed areas on Original, then press Re-evaluate. Keys: [ ] size, E swap, Ctrl+Z undo.</span>
           <button id="touchupDoneBtn" class="btn btn-primary btn-small">Done</button>
+        </div>
+
+        <div id="vitmatteNotice" class="vitmatte-notice hidden">
+          <span id="vitmatteNoticeText">AI Matte (ViTMatte, ~104 MB) requires an additional model download. Using Local AI until installed.</span>
+          <div class="settings-inline-actions">
+            <button id="vitmatteDownloadBtn" class="btn btn-primary btn-small">Download ViTMatte&hellip;</button>
+            <button id="vitmatteDismissBtn" class="btn btn-ghost btn-small" aria-label="Dismiss">✕</button>
+          </div>
         </div>
 
         <div id="eraseBar" class="touchup-bar hidden">
@@ -445,7 +466,7 @@
             <button id="eraseBtn" class="btn btn-ghost" title="Paint over something in the photo to remove it and fill the gap">Erase object</button>
             <button id="savePhotoBtn" class="btn btn-ghost hidden" title="Save the photo with the erased parts, as it is (no background removal)">Save photo</button>
             <button id="compareBtn" class="btn btn-ghost" disabled title="Slide between the original and the cutout">Compare</button>
-            <button id="touchupBtn" class="btn btn-ghost" disabled title="Fix mistakes with a brush">Touch up</button>
+            <button id="touchupBtn" class="btn btn-ghost" disabled title="Highlight missed areas on Original to re-evaluate with AI, or use manual brush">Refine Cutout</button>
             <button id="copyBtn" class="btn btn-ghost" disabled title="Copy the cutout to the clipboard">Copy</button>
             <button id="dragBtn" class="btn btn-ghost" disabled title="Press and drag this into another app to drop the finished image there">Drag out</button>
             <button id="exportOptionsBtn" class="btn btn-ghost export-options-btn" title="Export format and background">

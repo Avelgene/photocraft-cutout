@@ -133,6 +133,28 @@ jobs:
             exit 1
           fi
 
+      # Optional AI Matting (ViTMatte-Small, MIT code / Apache-2.0 weights) for
+      # Refine Cutout's "AI Matte" engine. Published as an on-demand download in
+      # models-manifest.json so it never bloats the installers.
+      - name: Get the optional AI Matting model (Windows)
+        id: refiner
+        if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          if [ ! -s models/vitmatte_small.onnx ]; then
+            curl -L --fail --retry 3 --retry-delay 5 -o models/vitmatte_small.onnx "https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/main/onnx/model.onnx"
+          fi
+          size=$(wc -c < models/vitmatte_small.onnx)
+          echo "vitmatte_small.onnx: $size bytes"
+          if [ "$size" -lt 50000000 ]; then
+            rm -f models/vitmatte_small.onnx
+            echo "vitmatte_small.onnx is too small, the download probably failed" >&2
+            exit 1
+          fi
+
       - name: Install npm packages
         run: npm ci
 
@@ -412,6 +434,14 @@ jobs:
             $item = Get-Item "$out/$asset"
             $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
             $entries += [ordered]@{ key = 'eraser'; asset = $asset; size = $item.Length; sha256 = $hash }
+          }
+          # Optional AI Matting (ViTMatte) refiner model for Refine Cutout.
+          if (Test-Path "models/vitmatte_small.onnx") {
+            $asset = "cutout-model-refiner.onnx"
+            Copy-Item "models/vitmatte_small.onnx" "$out/$asset"
+            $item = Get-Item "$out/$asset"
+            $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
+            $entries += [ordered]@{ key = 'refiner'; asset = $asset; size = $item.Length; sha256 = $hash }
           }
           @{ models = $entries } | ConvertTo-Json -Depth 5 | Set-Content "$out/models-manifest.json" -Encoding ascii
           Get-Content "$out/models-manifest.json"

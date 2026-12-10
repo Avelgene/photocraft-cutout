@@ -920,6 +920,17 @@ const touchupUndoBtn = document.getElementById("touchupUndoBtn") as HTMLButtonEl
 const touchupRedoBtn = document.getElementById("touchupRedoBtn") as HTMLButtonElement;
 const touchupDoneBtn = document.getElementById("touchupDoneBtn") as HTMLButtonElement;
 const touchupCanvas = document.getElementById("touchupCanvas") as HTMLCanvasElement;
+const refineCanvas = document.getElementById("refineCanvas") as HTMLCanvasElement;
+const resultGhostImg = document.getElementById("resultGhostImg") as HTMLImageElement;
+const refineEngineToggle = document.getElementById("refineEngineToggle") as HTMLElement;
+const refineAiActions = document.getElementById("refineAiActions") as HTMLElement;
+const refineClearBtn = document.getElementById("refineClearBtn") as HTMLButtonElement;
+const refineApplyBtn = document.getElementById("refineApplyBtn") as HTMLButtonElement;
+const ghostOverlayBtn = document.getElementById("ghostOverlayBtn") as HTMLButtonElement;
+const touchupHint = document.getElementById("touchupHint") as HTMLElement;
+const vitmatteNotice = document.getElementById("vitmatteNotice") as HTMLElement;
+const vitmatteDownloadBtn = document.getElementById("vitmatteDownloadBtn") as HTMLButtonElement;
+const vitmatteDismissBtn = document.getElementById("vitmatteDismissBtn") as HTMLButtonElement;
 const brushCursor = document.getElementById("brushCursor") as HTMLElement;
 const fileNameTemplate = document.getElementById("fileNameTemplate") as HTMLInputElement;
 
@@ -1981,8 +1992,63 @@ function showResultFile(path: string): Promise<void> {
   });
 }
 
+type RefineToolMode = "keep" | "drop" | "restore" | "erase";
+type RefineEngine = "local" | "vitmatte";
+
+interface RefineStroke {
+  radius: number;
+  keep: boolean;
+  points: [number, number][];
+}
+
+interface RefineOverlayStroke {
+  keep: boolean;
+  width: number;
+  points: [number, number][];
+}
+
+interface RefineCutoutResult {
+  resultPath: string;
+  engine: string;
+  elapsedMs: number;
+}
+
+let refineEngine: RefineEngine = "local";
+let ghostOverlayEnabled = true;
+let refineStrokes: RefineStroke[] = [];
+let refineOverlayStrokes: RefineOverlayStroke[] = [];
+let activeRefineStroke: RefineStroke | null = null;
+let activeRefineOverlay: RefineOverlayStroke | null = null;
+
+function currentBrushMode(): RefineToolMode {
+  const mode = brushModeToggle.querySelector(".theme-option.active")?.getAttribute("data-brush");
+  if (mode === "keep" || mode === "drop" || mode === "restore" || mode === "erase") {
+    return mode;
+  }
+  return "keep";
+}
+
+function isAiRefineMode(): boolean {
+  const m = currentBrushMode();
+  return m === "keep" || m === "drop";
+}
+
 function brushIsErase(): boolean {
-  return brushModeToggle.querySelector(".theme-option.active")?.getAttribute("data-brush") === "erase";
+  return currentBrushMode() === "erase";
+}
+
+function setBrushMode(mode: RefineToolMode) {
+  for (const btn of brushModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", btn.dataset.brush === mode);
+  }
+  syncRefineModeUi();
+}
+
+function setRefineEngineUi(engine: RefineEngine) {
+  refineEngine = engine;
+  for (const btn of refineEngineToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", btn.dataset.refineEngine === engine);
+  }
 }
 
 function updateBrushCursorSize() {
@@ -1992,12 +2058,44 @@ function updateBrushCursorSize() {
 }
 
 function updateUndoButton() {
-  const painting = pendingStrokes.length > 0 || !!activeStroke;
-  touchupUndoBtn.disabled = touchupBusy || (touchupHistory.length <= 1 && !painting);
-  touchupRedoBtn.disabled = touchupBusy || painting || touchupRedo.length === 0;
+  const paintingManual = pendingStrokes.length > 0 || !!activeStroke;
+  const hasHighlights = refineStrokes.length > 0 || !!activeRefineStroke;
+  touchupUndoBtn.disabled = touchupBusy || (touchupHistory.length <= 1 && !paintingManual && !hasHighlights);
+  touchupRedoBtn.disabled = touchupBusy || paintingManual || hasHighlights || touchupRedo.length === 0;
+  refineApplyBtn.disabled = touchupBusy || !hasHighlights;
+  refineClearBtn.disabled = touchupBusy || !hasHighlights;
 }
 
-/** Lays the overlay canvas exactly over the result image. Zoom and pan are CSS transforms applied to both, so the layout box is unaffected by them. */
+function syncGhostOverlay() {
+  const show = touchupActive && !isAiRefineMode() && ghostOverlayEnabled && !!originalImg.src;
+  if (show && resultGhostImg.src !== originalImg.src) {
+    resultGhostImg.src = originalImg.src;
+  }
+  resultGhostImg.classList.toggle("hidden", !show);
+  ghostOverlayBtn.classList.toggle("active-tool", ghostOverlayEnabled);
+}
+
+function syncRefineModeUi() {
+  const ai = isAiRefineMode();
+  refineEngineToggle.classList.toggle("hidden", !ai);
+  refineAiActions.classList.toggle("hidden", !ai);
+  ghostOverlayBtn.classList.toggle("hidden", ai);
+  if (touchupActive) {
+    refineCanvas.classList.toggle("hidden", !ai);
+    touchupCanvas.classList.toggle("hidden", ai);
+    if (!ai) vitmatteNotice.classList.add("hidden");
+  }
+  syncGhostOverlay();
+  touchupHint.textContent = ai
+    ? "Highlight missed areas on Original (green = Keep, red = Drop), then press Re-evaluate. Keys: [ ] size, E swap, Ctrl+Z undo."
+    : "Paint on Result to restore or erase pixels (Ghost shows Original behind). Keys: [ ] size, E swap, Ctrl+Z undo.";
+  if (touchupActive) {
+    positionTouchupCanvas();
+    updateUndoButton();
+  }
+}
+
+/** Lays the manual and AI-highlight overlay canvases exactly over Result and Original. Zoom and pan are CSS transforms applied to all of them. */
 function positionTouchupCanvas() {
   touchupCanvas.style.left = `${resultImg.offsetLeft}px`;
   touchupCanvas.style.top = `${resultImg.offsetTop}px`;
@@ -2005,7 +2103,16 @@ function positionTouchupCanvas() {
   touchupCanvas.style.height = `${resultImg.offsetHeight}px`;
   touchupCanvas.width = Math.max(1, resultImg.offsetWidth);
   touchupCanvas.height = Math.max(1, resultImg.offsetHeight);
+
+  refineCanvas.style.left = `${originalImg.offsetLeft}px`;
+  refineCanvas.style.top = `${originalImg.offsetTop}px`;
+  refineCanvas.style.width = `${originalImg.offsetWidth}px`;
+  refineCanvas.style.height = `${originalImg.offsetHeight}px`;
+  refineCanvas.width = Math.max(1, originalImg.offsetWidth);
+  refineCanvas.height = Math.max(1, originalImg.offsetHeight);
+
   redrawOverlay();
+  redrawRefineOverlay();
 }
 
 function redrawOverlay() {
@@ -2032,6 +2139,39 @@ function redrawOverlay() {
   }
 }
 
+function redrawRefineOverlay() {
+  const ctx = refineCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, refineCanvas.width, refineCanvas.height);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const stroke of refineOverlayStrokes) {
+    const color = stroke.keep ? "rgba(52, 199, 89, 0.50)" : "rgba(255, 59, 48, 0.50)";
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = stroke.width;
+    if (stroke.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.width / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
+      for (const p of stroke.points.slice(1)) ctx.lineTo(p[0], p[1]);
+      ctx.stroke();
+    }
+  }
+}
+
+function clearRefineHighlights() {
+  refineStrokes = [];
+  refineOverlayStrokes = [];
+  activeRefineStroke = null;
+  activeRefineOverlay = null;
+  redrawRefineOverlay();
+  updateUndoButton();
+}
+
 async function startTouchup() {
   if (!currentResultPath || isProcessing || touchupActive) return;
 
@@ -2043,22 +2183,26 @@ async function startTouchup() {
   overlayStrokes = [];
   activeStroke = null;
   activeOverlay = null;
+  refineStrokes = [];
+  refineOverlayStrokes = [];
+  activeRefineStroke = null;
+  activeRefineOverlay = null;
 
   exportPopover.classList.add("hidden");
   touchupBar.classList.remove("hidden");
-  touchupCanvas.classList.remove("hidden");
+  vitmatteNotice.classList.add("hidden");
   touchupBtn.classList.add("active-tool");
 
   // Paint on the raw result (no edge, size or shadow effects), so every
   // stroke lines up with the real pixels it changes.
   await showResultFile(currentResultPath);
-  positionTouchupCanvas();
+  syncRefineModeUi();
   updateBrushCursorSize();
   updateUndoButton();
-  setStatus("Touch up: paint on the Result. Restore brings back parts the AI removed; Erase removes parts it kept.");
+  setStatus("Refine Cutout: highlight missed parts on Original and click Re-evaluate, or switch to Brush + / −.");
 }
 
-/** Leaves touch-up mode right away, without applying strokes that are still waiting. */
+/** Leaves Refine Cutout mode right away, without applying strokes that are still waiting. */
 function endTouchup() {
   window.clearTimeout(touchupFlushTimer);
   touchupActive = false;
@@ -2067,14 +2211,22 @@ function endTouchup() {
   overlayStrokes = [];
   activeStroke = null;
   activeOverlay = null;
+  refineStrokes = [];
+  refineOverlayStrokes = [];
+  activeRefineStroke = null;
+  activeRefineOverlay = null;
   touchupBar.classList.add("hidden");
+  vitmatteNotice.classList.add("hidden");
   touchupCanvas.classList.add("hidden");
+  refineCanvas.classList.add("hidden");
+  resultGhostImg.classList.add("hidden");
   brushCursor.classList.add("hidden");
   touchupBtn.classList.remove("active-tool");
   redrawOverlay();
+  redrawRefineOverlay();
 }
 
-/** Applies whatever was just painted, then leaves touch-up mode and brings back the normal preview. */
+/** Applies whatever was just painted, then leaves Refine Cutout mode and brings back the normal preview. */
 async function finishTouchup() {
   if (!touchupActive) return;
   window.clearTimeout(touchupFlushTimer);
@@ -2082,12 +2234,12 @@ async function finishTouchup() {
   await flushTouchups();
   const changed = touchupHistory.length > 1;
   endTouchup();
-  // Touching up batch images from the contact sheet: keep the result and go on to the next one.
+  // Refining batch images from the contact sheet: keep the result and go on to the next one.
   if (batchTouchup) {
     await advanceBatchTouchup(changed);
     return;
   }
-  if (changed) setStatus("Touch-up applied.", "success");
+  if (changed) setStatus("Refinement applied.", "success");
   else setStatus("");
   void refreshResultPreview();
 }
@@ -2099,7 +2251,7 @@ async function flushTouchups() {
   updateUndoButton();
   const strokes = pendingStrokes;
   pendingStrokes = [];
-  setStatus("Applying touch-up\u2026");
+  setStatus("Applying brush refinement\u2026");
   try {
     const newPath = await invoke<string>("apply_touchup", { resultPath: currentResultPath, strokes });
     touchupHistory.push(newPath);
@@ -2109,11 +2261,11 @@ async function flushTouchups() {
     // The new image already contains these strokes, so the overlay can go.
     overlayStrokes = [];
     redrawOverlay();
-    setStatus("Touch up: keep painting, or press Done.");
+    setStatus("Refine Cutout: keep editing, or press Done.");
   } catch (err) {
     console.error("apply_touchup failed:", err);
     showToast(readableError(err), true);
-    setStatus("Touch-up failed.", "error");
+    setStatus("Refinement failed.", "error");
     overlayStrokes = [];
     redrawOverlay();
   } finally {
@@ -2122,8 +2274,64 @@ async function flushTouchups() {
   }
 }
 
+async function runRefineReevaluate() {
+  if (touchupBusy || refineStrokes.length === 0 || !currentImagePath || !currentResultPath) return;
+
+  // Flush any pending manual brush strokes first so we refine on top of them.
+  if (pendingStrokes.length > 0) {
+    window.clearTimeout(touchupFlushTimer);
+    await flushTouchups();
+  }
+
+  // If ViTMatte is selected, double-check that the optional model is installed.
+  if (refineEngine === "vitmatte") {
+    try {
+      const status = await invoke<BundledModelStatus[]>("bundled_models_status");
+      const refiner = status.find((s) => s.key === "refiner");
+      if (refiner && !refiner.installed) {
+        setRefineEngineUi("local");
+        vitmatteNotice.classList.remove("hidden");
+        showToast("AI Matte (ViTMatte) requires an additional model download (~104 MB).", true);
+        return;
+      }
+    } catch (err) {
+      console.warn("bundled_models_status failed:", err);
+    }
+  }
+
+  touchupBusy = true;
+  updateUndoButton();
+  const strokes = refineStrokes;
+  const engineLabel = refineEngine === "vitmatte" ? "AI Matte (ViTMatte)" : "Local AI";
+  setStatus(`Re-evaluating highlighted region with ${engineLabel}\u2026`);
+  try {
+    const res = await invoke<RefineCutoutResult>("refine_cutout", {
+      imagePath: currentImagePath,
+      resultPath: currentResultPath,
+      strokes,
+      engine: refineEngine,
+      model: modelSelect.value || null,
+    });
+    touchupHistory.push(res.resultPath);
+    touchupRedo = [];
+    currentResultPath = res.resultPath;
+    await showResultFile(res.resultPath);
+    clearRefineHighlights();
+    const secs = (res.elapsedMs / 1000).toFixed(1);
+    setStatus(`Re-evaluated with ${engineLabel} (${secs}s). Highlight another area or press Done.`, "success");
+  } catch (err) {
+    console.error("refine_cutout failed:", err);
+    showToast(readableError(err), true);
+    setStatus("Re-evaluation failed.", "error");
+  } finally {
+    touchupBusy = false;
+    updateUndoButton();
+  }
+}
+
+// Painting on Result pane (manual Brush + / Brush -)
 touchupCanvas.addEventListener("pointerdown", (e) => {
-  if (!touchupActive || touchupBusy || e.button !== 0) return;
+  if (!touchupActive || touchupBusy || isAiRefineMode() || e.button !== 0) return;
   touchupCanvas.setPointerCapture(e.pointerId);
 
   const rect = touchupCanvas.getBoundingClientRect();
@@ -2179,20 +2387,133 @@ touchupCanvas.addEventListener("pointerup", endStroke);
 touchupCanvas.addEventListener("pointercancel", endStroke);
 touchupCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
 
+// Painting on Original pane (Keep / Drop AI highlights)
+refineCanvas.addEventListener("pointerdown", (e) => {
+  if (!touchupActive || touchupBusy || !isAiRefineMode() || e.button !== 0) return;
+  refineCanvas.setPointerCapture(e.pointerId);
+
+  const rect = refineCanvas.getBoundingClientRect();
+  const fx = (e.clientX - rect.left) / rect.width;
+  const fy = (e.clientY - rect.top) / rect.height;
+  const diameter = Number(brushSize.value);
+  const keep = currentBrushMode() === "keep";
+  const imgW = currentImageWidth || originalImg.naturalWidth || 1;
+  const imgH = currentImageHeight || originalImg.naturalHeight || 1;
+  const radius = (diameter / 2 / zoom) * (imgW / Math.max(1, originalImg.offsetWidth));
+
+  activeRefineStroke = { keep, radius, points: [[fx * imgW, fy * imgH]] };
+  activeRefineOverlay = { keep, width: diameter / zoom, points: [[fx * refineCanvas.width, fy * refineCanvas.height]] };
+  refineOverlayStrokes.push(activeRefineOverlay);
+  redrawRefineOverlay();
+  updateUndoButton();
+});
+
+refineCanvas.addEventListener("pointermove", (e) => {
+  brushCursor.classList.remove("hidden");
+  brushCursor.style.left = `${e.clientX}px`;
+  brushCursor.style.top = `${e.clientY}px`;
+
+  if (!activeRefineStroke || !activeRefineOverlay || !refineCanvas.hasPointerCapture(e.pointerId)) return;
+  const rect = refineCanvas.getBoundingClientRect();
+  const fx = (e.clientX - rect.left) / rect.width;
+  const fy = (e.clientY - rect.top) / rect.height;
+
+  const cx = fx * refineCanvas.width;
+  const cy = fy * refineCanvas.height;
+  const last = activeRefineOverlay.points[activeRefineOverlay.points.length - 1];
+  if (Math.hypot(cx - last[0], cy - last[1]) < 0.5) return;
+
+  const imgW = currentImageWidth || originalImg.naturalWidth || 1;
+  const imgH = currentImageHeight || originalImg.naturalHeight || 1;
+  activeRefineStroke.points.push([fx * imgW, fy * imgH]);
+  activeRefineOverlay.points.push([cx, cy]);
+  redrawRefineOverlay();
+});
+
+function endRefineStroke() {
+  if (!activeRefineStroke) return;
+  refineStrokes.push(activeRefineStroke);
+  activeRefineStroke = null;
+  activeRefineOverlay = null;
+  updateUndoButton();
+}
+
+refineCanvas.addEventListener("pointerup", endRefineStroke);
+refineCanvas.addEventListener("pointercancel", endRefineStroke);
+refineCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
+
 brushModeToggle.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
   if (!btn) return;
-  for (const other of brushModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    other.classList.toggle("active", other === btn);
+  const mode = btn.dataset.brush as RefineToolMode | undefined;
+  if (mode) setBrushMode(mode);
+});
+
+refineEngineToggle.addEventListener("click", async (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
+  if (!btn) return;
+  const wanted = btn.dataset.refineEngine as RefineEngine | undefined;
+  if (!wanted) return;
+  if (wanted === "local") {
+    setRefineEngineUi("local");
+    vitmatteNotice.classList.add("hidden");
+    return;
+  }
+  // Check whether the optional ViTMatte model is installed before switching.
+  try {
+    const status = await invoke<BundledModelStatus[]>("bundled_models_status");
+    const refiner = status.find((s) => s.key === "refiner");
+    if (!refiner || !refiner.installed) {
+      setRefineEngineUi("local");
+      vitmatteNotice.classList.remove("hidden");
+      showToast("AI Matte (ViTMatte, ~104 MB) requires an additional model download.", true);
+      return;
+    }
+    vitmatteNotice.classList.add("hidden");
+    setRefineEngineUi("vitmatte");
+    showToast("AI Matte (ViTMatte) active for Re-evaluate.");
+  } catch (err) {
+    console.warn("bundled_models_status check failed:", err);
+    setRefineEngineUi("local");
+    vitmatteNotice.classList.remove("hidden");
   }
 });
+
+vitmatteDownloadBtn.addEventListener("click", () => {
+  vitmatteNotice.classList.add("hidden");
+  openSettingsAtModels();
+  if (!downloadingKey) {
+    void startModelDownload("refiner");
+  }
+});
+
+vitmatteDismissBtn.addEventListener("click", () => {
+  vitmatteNotice.classList.add("hidden");
+});
+
+ghostOverlayBtn.addEventListener("click", () => {
+  ghostOverlayEnabled = !ghostOverlayEnabled;
+  syncGhostOverlay();
+});
+
+refineClearBtn.addEventListener("click", clearRefineHighlights);
+refineApplyBtn.addEventListener("click", () => void runRefineReevaluate());
 
 brushSize.addEventListener("input", updateBrushCursorSize);
 
 async function undoTouchup() {
   if (!touchupActive || touchupBusy) return;
 
-  // Strokes that haven't been applied yet are simply dropped.
+  // Un-evaluated AI highlights are undone one stroke at a time first.
+  if (refineStrokes.length > 0) {
+    refineStrokes.pop();
+    refineOverlayStrokes.pop();
+    redrawRefineOverlay();
+    updateUndoButton();
+    return;
+  }
+
+  // Manual brush strokes that haven't been flushed yet are simply dropped.
   if (pendingStrokes.length > 0) {
     window.clearTimeout(touchupFlushTimer);
     pendingStrokes = [];
@@ -2222,9 +2543,9 @@ async function redoTouchup() {
 touchupUndoBtn.addEventListener("click", () => void undoTouchup());
 touchupRedoBtn.addEventListener("click", () => void redoTouchup());
 
-// Keyboard shortcuts while touching up: [ and ] change the brush size, E swaps
-// Restore and Erase, Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Typing in a
-// text field is left alone.
+// Keyboard shortcuts while refining: [ and ] change brush size, E swaps
+// Keep/Drop (in AI mode) or Brush+/Brush- (in manual mode), Ctrl+Z undoes,
+// Ctrl+Shift+Z or Ctrl+Y redoes. Typing in a text field is left alone.
 window.addEventListener("keydown", (e) => {
   if (!touchupActive) return;
   const target = e.target as HTMLElement | null;
@@ -2249,10 +2570,11 @@ window.addEventListener("keydown", (e) => {
     brushSize.value = String(Math.max(min, Math.min(max, Number(brushSize.value) + step)));
     updateBrushCursorSize();
   } else if (key === "e") {
-    const erasing = brushIsErase();
-    for (const btn of brushModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-      btn.classList.toggle("active", btn.dataset.brush === (erasing ? "restore" : "erase"));
-    }
+    const mode = currentBrushMode();
+    if (mode === "keep") setBrushMode("drop");
+    else if (mode === "drop") setBrushMode("keep");
+    else if (mode === "restore") setBrushMode("erase");
+    else setBrushMode("restore");
   }
 });
 
@@ -3379,6 +3701,7 @@ const MODEL_NAMES: Record<string, string> = {
   best: "Best (BiRefNet Lite)",
   "best-plus": "Best+ (BiRefNet Full)",
   eraser: "Object eraser (LaMa)",
+  refiner: "AI Matting (ViTMatte)",
 };
 const MODEL_STORAGE_KEY = "cutout-model";
 
@@ -3444,7 +3767,7 @@ async function initModelPicker() {
   let someMissing = false;
   try {
     const status = await invoke<BundledModelStatus[]>("bundled_models_status");
-    someMissing = status.some((s) => s.key !== "eraser" && !s.installed);
+    someMissing = status.some((s) => s.key !== "eraser" && s.key !== "refiner" && !s.installed);
   } catch (err) {
     console.warn("bundled_models_status failed:", err);
   }
@@ -3630,6 +3953,10 @@ async function startModelDownload(key: string) {
   try {
     await invoke("download_model", { key });
     downloadMessage = null;
+    if (key === "refiner") {
+      setRefineEngineUi("vitmatte");
+      vitmatteNotice.classList.add("hidden");
+    }
     showToast(`${MODEL_NAMES[key] ?? key} is ready to use.`);
   } catch (err) {
     const message = readableError(err);
@@ -4224,7 +4551,9 @@ function applyZoom() {
   const t = `translate(${panX}px, ${panY}px) scale(${zoom})`;
   originalImg.style.transform = t;
   resultImg.style.transform = t;
+  resultGhostImg.style.transform = t;
   touchupCanvas.style.transform = t;
+  refineCanvas.style.transform = t;
   eraseCanvas.style.transform = t;
   compareImg.style.transform = t;
   zoomResetBtn.textContent = zoom === 1 ? "1:1" : `${Math.round(zoom * 100)}%`;

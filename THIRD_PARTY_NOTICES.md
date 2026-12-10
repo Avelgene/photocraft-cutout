@@ -12,6 +12,7 @@ models and libraries below, each under its own license.
 | Best | `model.onnx` | BiRefNet_lite (Zheng et al.), ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet_lite-ONNX |
 | Best+ | `model_fp16.onnx` | BiRefNet (Zheng et al.), fp16 ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet-ONNX |
 | Object eraser | `lama_fp32.onnx` | LaMa, Large Mask Inpainting (Suvorov et al.), ONNX export by Carve | Apache-2.0 | https://github.com/advimman/lama and https://huggingface.co/Carve/LaMa-ONNX |
+| AI Matting (optional download) | `vitmatte_small.onnx` | ViTMatte-Small (Yao et al., HUST Vision Lab), ONNX export by Xenova | MIT (code) / Apache-2.0 (weights) | https://github.com/hustvl/ViTMatte and https://huggingface.co/Xenova/vitmatte-small-composition-1k |
 
 Notes:
 

@@ -36,9 +36,10 @@ Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balance
 - **PhotoCraft Companion & Menu Plug-ins:** 1-click **Layer Mask**, **Cutout Layer**, and **Open in Editor** actions inside PhotoCraft (`Filter › Plug-ins`), plus **Pull Active Layer**, **Quick Mask**, and **Quick Cutout** buttons on the home screen.
 - **Model-Agnostic AI Engine:** Built-in BiRefNet Full (`Best+`), BiRefNet Lite (`Best`), IS-Net (`Balanced`), U²-Net (`Fast`), plus custom `.onnx` background-removal models imported in **Settings › Models**.
 - **Object Eraser (LaMa):** Paint over unwanted objects in a photo and click **Erase it** to remove them locally before cutting out or saving.
-- **Refinement & Compositing:** Touch-up brush (restore/erase with undo/redo), before/after compare slider, edge softness, edge shrink/grow, color defringe (halo removal), drop shadow, sticker outline, brightness/contrast/saturation, flip/rotate, auto-crop, size presets, and reusable export presets with `{name}` / `{n}` filename templates.
+- **Refine Cutout (AI Re-evaluate + Ghost Manual Brush):** Highlight missed parts (e.g. an arm or hair) directly on the **Original** image with **Keep (AI)** / **Drop (AI)** and click **Re-evaluate** — defaults to **Local AI** (high-res context crop + active model + edge-guided snapping, zero extra download) with an optional downloadable **AI Matte (ViTMatte, ~104 MB)** engine for tricky low-contrast edges. Manual **Brush + / Brush −** also displays a faint **Ghost** of the original image behind the cutout so you never paint blind.
+- **Refinement & Compositing:** Before/after compare slider, edge softness, edge shrink/grow, color defringe (halo removal), drop shadow, sticker outline, brightness/contrast/saturation, flip/rotate, auto-crop, size presets, and reusable export presets with `{name}` / `{n}` filename templates.
 - **Background Replacements:** Transparent, solid color (wheel, hex, eyedropper), two-color angled gradient, custom image, or blurred copy of the original photo.
-- **Batch Mode & Contact Sheet:** Drop multiple files or a folder, inspect every cutout in a checkerboard/light/dark contact sheet, flag edges for touch-up, and export all at once.
+- **Batch Mode & Contact Sheet:** Drop multiple files or a folder, inspect every cutout in a checkerboard/light/dark contact sheet, flag edges for refinement, and export all at once.
 - **Hardware & Memory Controls:** Dedicated GPU acceleration via DirectML on Windows (and experimental WebGPU on Linux) under **Settings › Performance**, plus **Low-memory mode** and **Processing resolution** (`Full` / `Reduced`) for lower-RAM PCs.
 - **Custom Themes:** Dark, Light, System, built-in themes, and a theme customizer with `.cutouttheme` import/export under **Settings › Appearance**.
 
@@ -53,7 +54,9 @@ Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balance
 | **Best** | BiRefNet Lite (`model.onnx`) | Slower | Fine detail such as hair |
 | **Best+** | BiRefNet Full FP16 (`model_fp16.onnx`) | Slowest | Sharpest cutouts & final exports |
 
-The **Object Eraser** uses LaMa (`lama_fp32.onnx`), included in the Full Windows build and downloadable on demand in **Settings › Models** for Lite, macOS, and Linux builds.
+Optional specialty models (downloadable on demand under **Settings › Models**):
+- **Object Eraser (LaMa, `lama_fp32.onnx`)** — included in the Full Windows build and downloadable for Lite, macOS, and Linux.
+- **AI Matting (ViTMatte-Small, `vitmatte_small.onnx`, ~104 MB)** — optional trimap matting engine for **Refine Cutout › AI Matte**.
 
 ### Adding Your Own `.onnx` Models
 

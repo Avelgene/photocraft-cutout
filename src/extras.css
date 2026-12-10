@@ -531,6 +531,61 @@
   color: #ff9f0a;
 }
 
+/* Refine Cutout bar, Ghost backdrop, and ViTMatte prompt */
+
+.refine-bar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.refine-ai-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.refine-ai-actions.hidden,
+.vitmatte-notice.hidden {
+  display: none !important;
+}
+
+.result-ghost-img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  opacity: 0.34;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#resultImg {
+  position: relative;
+  z-index: 2;
+}
+
+#ghostOverlayBtn.active-tool {
+  background: var(--bg-2);
+  color: var(--text-0);
+  border-color: var(--accent);
+}
+
+.vitmatte-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  margin: 0 18px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 159, 10, 0.45);
+  background: rgba(255, 159, 10, 0.12);
+  font-size: 12px;
+  color: var(--text-0);
+}
+
+
 
 
 

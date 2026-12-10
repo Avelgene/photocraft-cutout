@@ -35,6 +35,9 @@ const BUNDLED_KEYS: [&str; 4] = ["fast", "balanced", "best", "best-plus"];
 /// the cutout models (and listed with them in Settings > Models).
 pub const ERASER_KEY: &str = "eraser";
 
+/// Optional AI Matting (ViTMatte) model for Refine Cutout's prompt-aware matting mode.
+pub const REFINER_KEY: &str = "refiner";
+
 /// Set when the user clicks Cancel on a running download.
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -101,6 +104,11 @@ pub fn bundled_models_status(app: tauri::AppHandle) -> Vec<BundledModelStatus> {
         key: ERASER_KEY.to_string(),
         installed: crate::resolve_eraser_path(&app).exists(),
         downloaded: downloaded_file(&app, crate::eraser::ERASER_FILE).is_some(),
+    });
+    list.push(BundledModelStatus {
+        key: REFINER_KEY.to_string(),
+        installed: crate::resolve_refiner_path(&app).exists(),
+        downloaded: downloaded_file(&app, crate::refiner::REFINER_FILE).is_some(),
     });
     list
 }
@@ -272,6 +280,9 @@ fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Resul
 fn filename_for_key(key: &str) -> Result<&'static str, AppError> {
     if key == ERASER_KEY {
         return Ok(crate::eraser::ERASER_FILE);
+    }
+    if key == REFINER_KEY {
+        return Ok(crate::refiner::REFINER_FILE);
     }
     ModelId::from_key(key)
         .filter(|_| BUNDLED_KEYS.contains(&key))
