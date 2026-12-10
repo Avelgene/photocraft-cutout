@@ -90,11 +90,21 @@ pub struct PhotoCraftConfig {
     pub plugins_dir: Option<String>,
     /// Keep PhotoCraft Cutout idling in the system tray when the window is closed so
     /// PhotoCraft's `Filter › Plug-ins › Cutout: …` items keep responding.
+    #[serde(default)]
     pub minimize_to_tray: bool,
     /// Hide the original layer when sending back a new transparent cutout layer.
+    #[serde(default = "default_true")]
     pub hide_source_on_cutout: bool,
     /// Automatically live-install the 3 `.wasm` menu triggers when connected.
+    #[serde(default = "default_true")]
     pub auto_install_menu_plugins: bool,
+    /// Set once the user completes or skips the first-launch Welcome setup.
+    #[serde(default)]
+    pub onboarding_completed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for PhotoCraftConfig {
@@ -104,9 +114,10 @@ impl Default for PhotoCraftConfig {
             port: DEFAULT_PORT,
             token_file: None,
             plugins_dir: None,
-            minimize_to_tray: true,
+            minimize_to_tray: false,
             hide_source_on_cutout: true,
             auto_install_menu_plugins: true,
+            onboarding_completed: false,
         }
     }
 }
@@ -806,6 +817,16 @@ pub struct PluginInstallStatus {
     pub live_registered: bool,
     /// Folder where our `.wasm` plug-ins were found on disk, if any.
     pub installed_folder: Option<String>,
+    /// Friendly menu names of any plug-ins missing on disk or missing from the
+    /// live connected PhotoCraft session.
+    pub missing_plugins: Vec<String>,
+}
+
+fn all_bundled_plugin_names() -> Vec<String> {
+    BUNDLED_WASMS
+        .iter()
+        .map(|(_, _, name, _)| (*name).to_string())
+        .collect()
 }
 
 impl Default for PluginInstallStatus {
@@ -817,6 +838,7 @@ impl Default for PluginInstallStatus {
             outdated_count: 0,
             live_registered: false,
             installed_folder: None,
+            missing_plugins: all_bundled_plugin_names(),
         }
     }
 }
@@ -876,7 +898,7 @@ fn candidate_plugin_dirs(_app: &tauri::AppHandle, cfg: &PhotoCraftConfig) -> Vec
 /// binaries to distinguish up-to-date installations from outdated or partial ones.
 fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
     let total_count = BUNDLED_WASMS.len();
-    let mut best: Option<(usize, usize, PathBuf)> = None;
+    let mut best: Option<(usize, usize, PathBuf, Vec<String>)> = None;
 
     for dir in dirs {
         if !dir.is_dir() {
@@ -884,7 +906,8 @@ fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
         }
         let mut found = 0usize;
         let mut outdated = 0usize;
-        for (filename, _, _, expected_bytes) in BUNDLED_WASMS {
+        let mut missing = Vec::new();
+        for (filename, _, plugin_name, expected_bytes) in BUNDLED_WASMS {
             let path = dir.join(filename);
             if path.is_file() {
                 found += 1;
@@ -892,6 +915,8 @@ fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
                     Ok(disk_bytes) if disk_bytes == expected_bytes => {}
                     _ => outdated += 1,
                 }
+            } else {
+                missing.push((*plugin_name).to_string());
             }
         }
         if found == 0 {
@@ -899,12 +924,12 @@ fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
         }
         let is_better = match &best {
             None => true,
-            Some((best_found, best_outdated, _)) => {
+            Some((best_found, best_outdated, _, _)) => {
                 found > *best_found || (found == *best_found && outdated < *best_outdated)
             }
         };
         if is_better {
-            best = Some((found, outdated, dir.clone()));
+            best = Some((found, outdated, dir.clone(), missing));
             if found == total_count && outdated == 0 {
                 break;
             }
@@ -913,7 +938,7 @@ fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
 
     match best {
         None => PluginInstallStatus::default(),
-        Some((installed_count, outdated_count, folder)) => {
+        Some((installed_count, outdated_count, folder, missing_plugins)) => {
             let state = if outdated_count > 0 || installed_count < total_count {
                 "update_available"
             } else {
@@ -926,14 +951,14 @@ fn detect_plugins_in_dirs(dirs: &[PathBuf]) -> PluginInstallStatus {
                 outdated_count,
                 live_registered: false,
                 installed_folder: Some(folder.display().to_string()),
+                missing_plugins,
             }
         }
     }
 }
 
-/// Parses PhotoCraft's `plugin.list` response and counts how many of our 3 bundled
-/// plug-ins are live-registered and whether any appear outdated compared to this build.
-pub fn parse_live_plugin_list(val: &Value) -> (usize, usize) {
+/// Parses PhotoCraft's `plugin.list` response and returns `(matched, outdated, missing_names)`.
+pub fn parse_live_plugin_list(val: &Value) -> (usize, usize, Vec<String>) {
     let entries = val
         .as_array()
         .or_else(|| val.get("plugins").and_then(|v| v.as_array()))
@@ -941,11 +966,12 @@ pub fn parse_live_plugin_list(val: &Value) -> (usize, usize) {
         .or_else(|| val.get("result").and_then(|v| v.as_array()));
 
     let Some(list) = entries else {
-        return (0, 0);
+        return (0, 0, all_bundled_plugin_names());
     };
 
     let mut matched = 0usize;
     let mut outdated = 0usize;
+    let mut missing = Vec::new();
     for (_, plugin_id, plugin_name, _) in BUNDLED_WASMS {
         let found = list.iter().find(|item| {
             let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -961,9 +987,31 @@ pub fn parse_live_plugin_list(val: &Value) -> (usize, usize) {
             if !desc.is_empty() && !desc.contains("Requires PhotoCraft Cutout") {
                 outdated += 1;
             }
+        } else {
+            missing.push((*plugin_name).to_string());
         }
     }
-    (matched, outdated)
+    (matched, outdated, missing)
+}
+
+/// Reconciles disk scan status with a live `plugin.list` response from a
+/// connected PhotoCraft session. When connected, PhotoCraft's live loaded list
+/// is authoritative for missing plug-ins so stale files in another folder never
+/// mask plug-ins that PhotoCraft hasn't actually loaded.
+fn merge_live_plugin_status(mut status: PluginInstallStatus, val: &Value) -> PluginInstallStatus {
+    let (live_matched, live_outdated, live_missing) = parse_live_plugin_list(val);
+    status.live_registered = live_matched == status.total_count;
+    status.installed_count = live_matched;
+    status.outdated_count = status.outdated_count.max(live_outdated);
+    status.missing_plugins = live_missing;
+    status.state = if live_matched == 0 {
+        "not_installed".into()
+    } else if live_matched < status.total_count || status.outdated_count > 0 {
+        "update_available".into()
+    } else {
+        "installed".into()
+    };
+    status
 }
 
 fn detect_plugin_status(
@@ -976,23 +1024,7 @@ fn detect_plugin_status(
 
     if let Some(c) = client {
         if let Ok(val) = c.execute_command("plugin.list", json!({})) {
-            let (live_matched, live_outdated) = parse_live_plugin_list(&val);
-            if live_matched == status.total_count {
-                status.live_registered = true;
-            }
-            if live_matched > status.installed_count {
-                status.installed_count = live_matched;
-            }
-            if live_outdated > status.outdated_count {
-                status.outdated_count = live_outdated;
-            }
-            status.state = if status.installed_count == 0 && !status.live_registered {
-                "not_installed".into()
-            } else if status.outdated_count > 0 || status.installed_count < status.total_count {
-                "update_available".into()
-            } else {
-                "installed".into()
-            };
+            status = merge_live_plugin_status(status, &val);
         }
     }
 
@@ -1831,13 +1863,34 @@ mod tests {
                 { "id": "com.photocraftcutout.editor", "name": "Cutout: Open in Editor", "description": "Requires PhotoCraft Cutout (Avelgene/photocraft-cutout) running." }
             ]
         });
-        assert_eq!(parse_live_plugin_list(&up_to_date), (3, 0));
+        assert_eq!(parse_live_plugin_list(&up_to_date), (3, 0, vec![]));
 
         let older = json!([
             { "id": "com.photocraftcutout.mask", "name": "Cutout: Mask", "description": "Old description without build requirement" },
             { "id": "com.photocraftcutout.layer", "name": "Cutout: Cutout Layer", "description": "Requires PhotoCraft Cutout" }
         ]);
-        assert_eq!(parse_live_plugin_list(&older), (2, 1));
+        assert_eq!(
+            parse_live_plugin_list(&older),
+            (2, 1, vec!["Cutout: Open in Editor".to_string()])
+        );
+    }
+
+    #[test]
+    fn flags_missing_plugins_when_live_session_has_none_loaded() {
+        let disk_installed = PluginInstallStatus {
+            state: "installed".into(),
+            installed_count: 3,
+            total_count: 3,
+            outdated_count: 0,
+            live_registered: false,
+            installed_folder: Some("/tmp/Plugins".into()),
+            missing_plugins: vec![],
+        };
+        let merged = merge_live_plugin_status(disk_installed, &json!({ "plugins": [] }));
+        assert_eq!(merged.state, "not_installed");
+        assert_eq!(merged.installed_count, 0);
+        assert!(!merged.live_registered);
+        assert_eq!(merged.missing_plugins.len(), 3);
     }
 
     #[test]

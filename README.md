@@ -13,10 +13,11 @@ It runs built-in AI models or your own `.onnx` models locally. There is no insta
 
 Built on [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app), **PhotoCraft Cutout** adds:
 
-- **Refine Cutout:** Mark missed or leftover areas on the **Original** image and re-evaluate them with your active cutout model, or touch up manually over a **Ghost** overlay of the original.
-- **PhotoCraft plug-ins (optional):** **Mask**, **Cutout Layer**, and **Open in Editor** actions in PhotoCraft's **Filter › Plug-ins** menu, using any built-in or custom `.onnx` model.
+- **Refine Cutout:** Highlight missed or leftover areas on the **Original** image (`Keep` / `Drop`) and press **Re-evaluate** (`Enter`) to re-run AI edge detection on just that region.
+- **PhotoCraft plug-ins (optional):** **Mask**, **Cutout Layer**, and **Open in Editor** actions in PhotoCraft's **Filter › Plug-ins** menu, with missing plug-in detection and clear linked-layer indicators when editing images passed from PhotoCraft.
+- **First-launch Quick setup:** Recommends a default AI model based on your GPU and RAM, detects PhotoCraft and missing plug-ins, and lets you choose your close behavior (**Exit app** or **Keep in tray**) and theme.
 - **Portable-only:** Settings, models, themes, cache, and logs are stored in a local `data/` directory.
-- **System tray and tabbed settings:** The app can minimize to the tray. Settings are split into four tabs: **PhotoCraft**, **Models**, **Performance**, and **Appearance**.
+- **Tabbed Settings & Export:** Scrollbar-free tabbed **Settings** (**PhotoCraft**, **Models**, **Performance**, **Appearance**) and a matching 4-tab **Export & Effects** dialog that docks over the **Original** pane so the live **Result** stays visible.
 
 ---
 
@@ -40,12 +41,13 @@ All runtime files — settings, downloaded models, custom `.onnx` models, themes
 
 ## Refine Cutout
 
-Automatic background removal can miss part of a subject (for example an arm, bag strap, or fine hair) or leave a patch of background. **Refine Cutout** lets you mark those areas on the **Original** image and re-run the AI on just that region, or edit the result with a manual brush.
+Automatic background removal can miss part of a subject (for example an arm, bag strap, or fine hair) or leave a patch of background. **Refine Cutout** lets you highlight those areas directly on the **Original** image and re-run AI edge detection on just that region.
 
-### AI Re-evaluation
+### How to Use Refine Cutout
 1. Click **Refine Cutout** after running background removal.
-2. Select **Keep (AI)** *(green)* to mark missed foreground or **Drop (AI)** *(red)* to mark leftover background, and paint over the area on the **Original** image.
-3. Click **Re-evaluate**. Only the marked region is recalculated and blended into the full-resolution cutout. The rest of the image is unchanged.
+2. Select **Keep** *(green)* to highlight missed subject areas or **Drop** *(red)* to highlight leftover background, and paint directly on the **Original** image (`E` swaps Keep/Drop, `[` / `]` adjusts brush size).
+3. Click **Re-evaluate** (or press `Enter`). Only the highlighted region is recalculated and blended into the full-resolution cutout; the rest of the image is unchanged.
+4. Use `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` / `Cmd+Y` on macOS) to step through highlights and re-evaluation passes. Press `Esc` or click `✕` when finished.
 
 **Refine Cutout** uses **Local AI** by default. It needs no extra downloads. An optional **AI Matte** engine (ViTMatte-Small) is available if you want it.
 
@@ -53,10 +55,6 @@ Automatic background removal can miss part of a subject (for example an arm, bag
 | --- | --- | --- |
 | **Local AI** *(default)* | Missed limbs, props, clothing, and crisp object boundaries | Crops a padded high-resolution region around your strokes, re-runs your active cutout model at full detail, weights local foreground/background color, and snaps edges with an edge-guided filter. |
 | **AI Matte** *(optional, ~104 MB download)* | Fine hair, fur, semi-transparent fabrics, and low-contrast edges | Builds a trimap from the current cutout plus your **Keep/Drop** hints and runs ViTMatte-Small alpha matting. Not bundled; selecting it prompts you to download the model once under **Settings › Models**. |
-
-### Manual Brush & History
-- **Ghost overlay:** When using **Brush +** or **Brush −** on the **Result** image, the **Ghost** toggle shows a faint copy of the original photo under the cutout as a reference for edges.
-- **Undo / Redo:** `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` / `Cmd+Y` on macOS) steps through both AI **Re-evaluate** passes and manual brush strokes.
 
 ---
 
@@ -68,15 +66,15 @@ Three `.wasm` plug-ins add **Cutout** actions to PhotoCraft's **Filter › Plug-
 
 ### How It Works
 - **Model:** The plug-ins use whichever model is selected in PhotoCraft Cutout (**Best+**, **Best**, **Balanced**, **Fast**, or a custom `.onnx` model).
-- **Output:** Results are applied as a **Layer Mask** on the active layer or as a new transparent **Cutout Layer** above it. **Open in Editor** sends the layer to PhotoCraft Cutout for **Refine Cutout**, edge adjustments, or **Object Eraser**, then returns it.
-- **Plug-in status:** PhotoCraft Cutout shows whether the plug-ins are **Not installed**, **Update available**, or **Installed**, and offers **Install**, **Update**, or **Reinstall**.
+- **Output:** Results are applied as a **Layer Mask** on the active layer or as a new transparent **Cutout Layer** above it. **Open in Editor** sends the layer to PhotoCraft Cutout with a **PhotoCraft** `<Document> › <Layer>` context badge (and **Unlink** option), promoting **Apply as Mask** / **Apply as Cutout** as the primary actions.
+- **Missing plug-in detection:** PhotoCraft Cutout checks both disk and PhotoCraft's live plug-in list, highlights any missing or outdated plug-ins in the titlebar, home screen, and **Settings › PhotoCraft**, and offers one-click **Install**, **Update**, or **Reinstall**.
 - **Home screen actions:** **Pull Active Layer**, **Quick Mask**, and **Quick Cutout** trigger the same operations from PhotoCraft Cutout.
-- **Tray:** Closing the window minimizes PhotoCraft Cutout to the system tray by default, so the plug-ins keep working. You can change this in **Settings › PhotoCraft**.
+- **Close behavior:** Closing the window exits PhotoCraft Cutout by default. Choose **Keep in tray** during Quick setup or in **Settings › PhotoCraft** if you want the app to stay running in the system tray for one-click PhotoCraft menu plug-ins.
 
 ### Setup
 1. **Locate `photocraft.exe`:** Click the **PhotoCraft** status pill (or open **Settings › PhotoCraft**), click **Choose `photocraft.exe`…**, and select your PhotoCraft executable. Standard install locations are detected automatically.
 2. **Launch PhotoCraft:** Click **Launch PhotoCraft**. PhotoCraft Cutout starts `photocraft.exe` with a local loopback control bridge and authenticates using HMAC-SHA256.
-3. **Install the plug-ins:** Click **Install Menu Plug-ins (`.wasm`)** (or **Update** / **Reinstall**).
+3. **Install the plug-ins:** Click **Install Menu Plug-ins** (or **Update** / **Reinstall**).
    - While PhotoCraft is connected, the plug-ins register under **Filter › Plug-ins**. They register again on later launches if **Auto-register menu plug-ins** is enabled.
    - Alternatively, click **Save to folder…** to export the `.wasm` files, then set PhotoCraft's **Edit › Preferences › Plug-ins › Additional Plug-ins Folder** to that folder.
 4. **Run from PhotoCraft:** Open **Filter › Plug-ins** in PhotoCraft and choose an action:
@@ -92,8 +90,8 @@ Three `.wasm` plug-ins add **Cutout** actions to PhotoCraft's **Filter › Plug-
 ## Additional Editor Capabilities
 
 - **Object Eraser (LaMa):** Paint over unwanted objects on the original image and click **Erase it** to inpaint locally before cutting out or exporting.
-- **Edge & Compositing Tools:** Before/after comparison slider, edge softness, shrink/grow, color defringe (halo removal), drop shadow, sticker outline, color adjustments, flip/rotate, auto-crop, size presets, and reusable export presets with `{name}` / `{n}` filename templates.
-- **Backgrounds & Batch Processing:** Export on transparency, solid color, angled gradient, custom image, or blurred original. Drop multiple files or folders to review cutouts in a contact sheet, flag images for **Refine Cutout**, and batch export.
+- **Tabbed Export & Effects:** Configure **Output** (format, filename pattern, auto-crop, reusable presets), **Background** (transparent, color, gradient, custom image, blurred original), **Edges & Effects** (softness, shrink/grow, defringe, drop shadow, sticker outline, color adjustments), and **Size & Position** (presets, custom size, flip/rotate, drag-to-position) while keeping the live **Result** preview in view.
+- **Batch Processing:** Drop multiple files or folders to review cutouts in a contact sheet, flag images for **Refine Cutout**, and batch export.
 - **Performance & Appearance:** Optional GPU acceleration (DirectML on Windows, experimental WebGPU on Linux), **Low-memory mode**, **Processing resolution** controls, and Light, Dark, System, or custom `.cutouttheme` themes.
 
 ---

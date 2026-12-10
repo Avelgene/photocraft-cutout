@@ -41,7 +41,8 @@
   --text-2: #7d8496;
   --accent: #4f6fe0;
   --accent-hover: #3f5cd0;
-  --accent-dim: rgba(79, 111, 224, 0.1);
+  --accent-dim: rgba(79, 111, 224, 0.12);
+  --on-accent: #ffffff;
 }
 
 @media (prefers-color-scheme: light) {
@@ -57,7 +58,8 @@
     --text-2: #7d8496;
     --accent: #4f6fe0;
     --accent-hover: #3f5cd0;
-    --accent-dim: rgba(79, 111, 224, 0.1);
+    --accent-dim: rgba(79, 111, 224, 0.12);
+    --on-accent: #ffffff;
   }
 }
 

@@ -195,7 +195,7 @@ function expandFileTemplate(template: string, name: string, n: number, total: nu
 
 function resetWorkspace() {
   resetZoomIfReady();
-  exportPopover.classList.add("hidden");
+  closeExportModal();
   currentImagePath = null;
   currentImageWidth = 0;
   currentImageHeight = 0;
@@ -215,6 +215,7 @@ function resetWorkspace() {
 
   setResultActionsEnabled(false);
   clearPhotoCraftLayerContext();
+  syncPhotoCraftEditContext();
   removeBgBtn.disabled = false;
   removeBgBtn.classList.remove("hidden");
   removeBgBtn.textContent = "Remove Background";
@@ -227,7 +228,7 @@ function resetWorkspace() {
 }
 
 function resetBatchWorkspace() {
-  exportPopover.classList.add("hidden");
+  closeExportModal();
   batchItems = [];
   batchTouchup = null;
   flaggedPaths.clear();
@@ -268,6 +269,8 @@ async function loadImageFromPath(path: string) {
     currentImageWidth = info.width;
     currentImageHeight = info.height;
     currentSourceName = info.path;
+    clearPhotoCraftLayerContext();
+    syncPhotoCraftEditContext();
     if (eraseActive) endErase();
     eraseHistory = [];
     updateSavePhotoBtn();
@@ -846,7 +849,13 @@ const SIZE_PRESETS: SizePreset[] = [
   { key: "custom", label: "Custom size...", w: 0, h: 0 },
 ];
 
+const exportOverlay = document.getElementById("exportOverlay") as HTMLElement;
 const exportPopover = document.getElementById("exportPopover") as HTMLElement;
+const exportTabs = document.getElementById("exportTabs") as HTMLElement;
+const exportCloseTopBtn = document.getElementById("exportCloseTopBtn") as HTMLButtonElement;
+const bgTransparentNote = document.getElementById("bgTransparentNote") as HTMLElement;
+const exportModalSummary = document.getElementById("exportModalSummary") as HTMLElement;
+const exportDoneBtn = document.getElementById("exportDoneBtn") as HTMLButtonElement;
 const formatToggle = document.getElementById("formatToggle") as HTMLElement;
 const bgModeToggle = document.getElementById("bgModeToggle") as HTMLElement;
 const colorPicker = document.getElementById("colorPicker") as HTMLElement;
@@ -868,7 +877,6 @@ const shadowSlider = document.getElementById("shadowSlider") as HTMLInputElement
 const growSlider = document.getElementById("growSlider") as HTMLInputElement;
 const defringeSlider = document.getElementById("defringeSlider") as HTMLInputElement;
 const autoCropToggle = document.getElementById("autoCropToggle") as HTMLElement;
-const bgModeToggle2 = document.getElementById("bgModeToggle2") as HTMLElement;
 const gradientPicker = document.getElementById("gradientPicker") as HTMLElement;
 const gradientFrom = document.getElementById("gradientFrom") as HTMLInputElement;
 const gradientTo = document.getElementById("gradientTo") as HTMLInputElement;
@@ -916,18 +924,16 @@ const dragBtn = document.getElementById("dragBtn") as HTMLButtonElement;
 const touchupBar = document.getElementById("touchupBar") as HTMLElement;
 const brushModeToggle = document.getElementById("brushModeToggle") as HTMLElement;
 const brushSize = document.getElementById("brushSize") as HTMLInputElement;
+const brushSizeVal = document.getElementById("brushSizeVal") as HTMLElement;
 const touchupUndoBtn = document.getElementById("touchupUndoBtn") as HTMLButtonElement;
 const touchupRedoBtn = document.getElementById("touchupRedoBtn") as HTMLButtonElement;
-const touchupDoneBtn = document.getElementById("touchupDoneBtn") as HTMLButtonElement;
-const touchupCanvas = document.getElementById("touchupCanvas") as HTMLCanvasElement;
+const touchupCloseBtn = document.getElementById("touchupCloseBtn") as HTMLButtonElement;
+const refineNextFlaggedBtn = document.getElementById("refineNextFlaggedBtn") as HTMLButtonElement;
 const refineCanvas = document.getElementById("refineCanvas") as HTMLCanvasElement;
-const resultGhostImg = document.getElementById("resultGhostImg") as HTMLImageElement;
 const refineEngineToggle = document.getElementById("refineEngineToggle") as HTMLElement;
-const refineAiActions = document.getElementById("refineAiActions") as HTMLElement;
 const refineClearBtn = document.getElementById("refineClearBtn") as HTMLButtonElement;
 const refineApplyBtn = document.getElementById("refineApplyBtn") as HTMLButtonElement;
-const ghostOverlayBtn = document.getElementById("ghostOverlayBtn") as HTMLButtonElement;
-const touchupHint = document.getElementById("touchupHint") as HTMLElement;
+const originalModePill = document.getElementById("originalModePill") as HTMLElement;
 const vitmatteNotice = document.getElementById("vitmatteNotice") as HTMLElement;
 const vitmatteDownloadBtn = document.getElementById("vitmatteDownloadBtn") as HTMLButtonElement;
 const vitmatteDismissBtn = document.getElementById("vitmatteDismissBtn") as HTMLButtonElement;
@@ -1173,9 +1179,10 @@ function previewBackground(): string | null {
 }
 
 function renderColorPicker(updateHexField: boolean) {
+  const radius = (colorWheel.offsetWidth || 148) / 2 || WHEEL_RADIUS;
   const rad = (hsv.h * Math.PI) / 180;
-  colorWheelThumb.style.left = `${WHEEL_RADIUS + Math.sin(rad) * hsv.s * WHEEL_RADIUS}px`;
-  colorWheelThumb.style.top = `${WHEEL_RADIUS - Math.cos(rad) * hsv.s * WHEEL_RADIUS}px`;
+  colorWheelThumb.style.left = `${radius + Math.sin(rad) * hsv.s * radius}px`;
+  colorWheelThumb.style.top = `${radius - Math.cos(rad) * hsv.s * radius}px`;
   colorWheelShade.style.opacity = String(1 - hsv.v);
 
   valueSlider.value = String(Math.round(hsv.v * 100));
@@ -1191,9 +1198,11 @@ function updateExportUi(updateHexField = true) {
   for (const btn of formatToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", btn.dataset.format === exportOptions.format);
   }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("#bgModeToggle .theme-option, #bgModeToggle2 .theme-option")) {
+  for (const btn of bgModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", btn.dataset.bgMode === exportOptions.bgMode);
   }
+
+  bgTransparentNote.classList.toggle("hidden", exportOptions.bgMode !== "transparent");
 
   const showPicker = exportOptions.bgMode === "color";
   colorPicker.classList.toggle("hidden", !showPicker);
@@ -1243,7 +1252,7 @@ function updateExportUi(updateHexField = true) {
   flipHBtn.classList.toggle("active", exportOptions.flipH);
   flipVBtn.classList.toggle("active", exportOptions.flipV);
   rotateBtn.classList.toggle("active", exportOptions.rotate !== 0);
-  rotateBtn.textContent = exportOptions.rotate === 0 ? "Rotate" : `Rotate ${exportOptions.rotate * 90}°`;
+  rotateBtn.textContent = exportOptions.rotate === 0 ? "Rotate 90\u00b0" : `Rotate ${exportOptions.rotate * 90}\u00b0`;
 
   const jpgNeedsColor = exportOptions.format === "jpg" && exportOptions.bgMode === "transparent";
   const needsImage = imageMode && !exportOptions.bgImagePath;
@@ -1255,7 +1264,7 @@ function updateExportUi(updateHexField = true) {
   exportHint.classList.toggle("hidden", !hint);
   exportHint.textContent = hint;
 
-  // Summary on both footer buttons (single image and batch).
+  // Summary on both footer buttons (single image and batch) and inside the Export modal footer.
   const backdropImage = effectiveBackgroundImage();
   const preview = previewBackground();
   const summaryColor = backdropImage
@@ -1274,6 +1283,7 @@ function updateExportUi(updateHexField = true) {
     fxNow.canvasWidth !== null ? { w: fxNow.canvasWidth, h: fxNow.canvasHeight ?? 0 } : undefined;
   const sizeNote = sizePreset && sizePreset.w > 0 ? ` \u00b7 ${sizePreset.w}\u00d7${sizePreset.h}` : "";
   const summary = `${FORMAT_LABELS[exportOptions.format]} \u00b7 ${summaryColor}${sizeNote}`;
+  exportModalSummary.textContent = summary;
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-btn")) {
     const swatch = btn.querySelector<HTMLElement>(".export-swatch");
     const label = btn.querySelector<HTMLElement>(".export-summary-text");
@@ -1287,7 +1297,11 @@ function updateExportUi(updateHexField = true) {
   }
 
   if (document.activeElement !== fileNameTemplate) fileNameTemplate.value = exportOptions.fileName;
-  exportBtn.textContent = `Export ${FORMAT_LABELS[exportOptions.format]}`;
+  if (typeof pcSourceLayerId !== "undefined" && pcSourceLayerId !== null) {
+    exportBtn.textContent = "Save copy";
+  } else {
+    exportBtn.textContent = `Export ${FORMAT_LABELS[exportOptions.format]}`;
+  }
 
   // Show the chosen background behind the result so it's visible before
   // exporting. A picture is drawn on the <img> itself, so it covers exactly
@@ -1398,7 +1412,6 @@ function onBgModeClick(e: Event) {
 }
 
 bgModeToggle.addEventListener("click", onBgModeClick);
-bgModeToggle2.addEventListener("click", onBgModeClick);
 
 chooseBgImageBtn.addEventListener("click", async () => {
   try {
@@ -1916,51 +1929,104 @@ resultImg.addEventListener("pointerup", endSubjectDrag);
 resultImg.addEventListener("pointercancel", endSubjectDrag);
 // Stops the browser's own "drag the picture out" behavior from taking over.
 resultImg.addEventListener("dragstart", (e) => e.preventDefault());
-function toggleExportPopover() {
-  const opening = exportPopover.classList.contains("hidden");
-  exportPopover.classList.toggle("hidden", !opening);
-  if (opening) updateExportUi();
+type ExportTab = "output" | "background" | "effects" | "layout";
+
+function setExportTab(tab: ExportTab) {
+  for (const btn of exportTabs.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
+    const active = btn.dataset.exportTab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  }
+  for (const pane of exportPopover.querySelectorAll<HTMLElement>(".settings-tab-pane")) {
+    pane.classList.toggle("active", pane.dataset.exportPane === tab);
+  }
+  if (tab === "background" && exportOptions.bgMode === "color") {
+    // Re-center color wheel thumb now that the Background tab is laid out and visible.
+    requestAnimationFrame(() => renderColorPicker(false));
+  }
+}
+
+function openExportModal(tab?: ExportTab) {
+  if (tab) setExportTab(tab);
+  const inSingleWorkspace = !workspace.classList.contains("hidden");
+  exportOverlay.classList.toggle("docked-left", inSingleWorkspace);
+  exportOverlay.classList.remove("hidden");
+  updateExportUi();
+  if (exportOptions.bgMode === "color") {
+    requestAnimationFrame(() => renderColorPicker(false));
+  }
+}
+
+function closeExportModal() {
+  exportOverlay.classList.add("hidden");
+}
+
+function toggleExportModal() {
+  if (exportOverlay.classList.contains("hidden")) openExportModal();
+  else closeExportModal();
+}
+
+for (const tabBtn of exportTabs.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
+  tabBtn.addEventListener("click", () => {
+    const tab = tabBtn.dataset.exportTab as ExportTab | undefined;
+    if (tab) setExportTab(tab);
+  });
 }
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-btn")) {
   btn.addEventListener("click", (e) => {
-    e.stopPropagation(); // so the click-away handler below doesn't close it again
-    toggleExportPopover();
+    e.stopPropagation();
+    toggleExportModal();
   });
 }
 
-document.addEventListener("click", (e) => {
-  if (exportPopover.classList.contains("hidden")) return;
-  if (!exportPopover.contains(e.target as Node)) exportPopover.classList.add("hidden");
+exportCloseTopBtn.addEventListener("click", closeExportModal);
+exportDoneBtn.addEventListener("click", closeExportModal);
+exportOverlay.addEventListener("click", (e) => {
+  if (e.target === exportOverlay) closeExportModal();
 });
 
-// ---------- Touch-up brush ----------
+// ---------- Refine Cutout (AI highlight Keep / Drop on Original) ----------
 
-/** A stroke in the form the backend takes: image pixel coordinates. */
-interface BrushStroke {
-  erase: boolean;
-  radius: number; // image pixels
-  points: [number, number][];
-}
-
-/** The same stroke as drawn on the overlay canvas: canvas pixel coordinates. */
+/** A stroke as drawn on an overlay canvas (also used by Object Eraser). */
 interface OverlayStroke {
   erase: boolean;
   width: number; // canvas pixels
   points: [number, number][];
 }
 
+type RefineToolMode = "keep" | "drop";
+type RefineEngine = "local" | "vitmatte";
+
+interface RefineStroke {
+  radius: number;
+  keep: boolean;
+  points: [number, number][];
+}
+
+interface RefineOverlayStroke {
+  keep: boolean;
+  width: number;
+  points: [number, number][];
+}
+
+interface RefineCutoutResult {
+  resultPath: string;
+  engine: string;
+  elapsedMs: number;
+}
+
 let touchupActive = false;
-let touchupBusy = false; // true while the backend is applying strokes
+let touchupBusy = false; // true while the backend is re-evaluating
 let touchupHistory: string[] = []; // result files, oldest first; the last one is the current result
 let touchupRedo: string[] = []; // results that were undone, newest last, so Redo can bring them back
-let pendingStrokes: BrushStroke[] = []; // painted, not yet applied
-let overlayStrokes: OverlayStroke[] = []; // what the overlay canvas shows until the new result arrives
-let activeStroke: BrushStroke | null = null;
-let activeOverlay: OverlayStroke | null = null;
-let touchupFlushTimer: number | undefined;
+let refineEngine: RefineEngine = "local";
+let refineStrokes: RefineStroke[] = [];
+let refineOverlayStrokes: RefineOverlayStroke[] = [];
+let activeRefineStroke: RefineStroke | null = null;
+let activeRefineOverlay: RefineOverlayStroke | null = null;
 
-/** Enables or disables everything that needs a finished result. Disabling also drops any touch-up in progress. */
+/** Enables or disables everything that needs a finished result. Disabling also closes Refine Cutout if active. */
 function setResultActionsEnabled(enabled: boolean) {
   exportBtn.disabled = !enabled;
   copyBtn.disabled = !enabled;
@@ -1992,56 +2058,15 @@ function showResultFile(path: string): Promise<void> {
   });
 }
 
-type RefineToolMode = "keep" | "drop" | "restore" | "erase";
-type RefineEngine = "local" | "vitmatte";
-
-interface RefineStroke {
-  radius: number;
-  keep: boolean;
-  points: [number, number][];
-}
-
-interface RefineOverlayStroke {
-  keep: boolean;
-  width: number;
-  points: [number, number][];
-}
-
-interface RefineCutoutResult {
-  resultPath: string;
-  engine: string;
-  elapsedMs: number;
-}
-
-let refineEngine: RefineEngine = "local";
-let ghostOverlayEnabled = true;
-let refineStrokes: RefineStroke[] = [];
-let refineOverlayStrokes: RefineOverlayStroke[] = [];
-let activeRefineStroke: RefineStroke | null = null;
-let activeRefineOverlay: RefineOverlayStroke | null = null;
-
 function currentBrushMode(): RefineToolMode {
   const mode = brushModeToggle.querySelector(".theme-option.active")?.getAttribute("data-brush");
-  if (mode === "keep" || mode === "drop" || mode === "restore" || mode === "erase") {
-    return mode;
-  }
-  return "keep";
-}
-
-function isAiRefineMode(): boolean {
-  const m = currentBrushMode();
-  return m === "keep" || m === "drop";
-}
-
-function brushIsErase(): boolean {
-  return currentBrushMode() === "erase";
+  return mode === "drop" ? "drop" : "keep";
 }
 
 function setBrushMode(mode: RefineToolMode) {
   for (const btn of brushModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", btn.dataset.brush === mode);
   }
-  syncRefineModeUi();
 }
 
 function setRefineEngineUi(engine: RefineEngine) {
@@ -2055,88 +2080,26 @@ function updateBrushCursorSize() {
   const diameter = Number(brushSize.value);
   brushCursor.style.width = `${diameter}px`;
   brushCursor.style.height = `${diameter}px`;
+  brushSizeVal.textContent = `${diameter}px`;
 }
 
 function updateUndoButton() {
-  const paintingManual = pendingStrokes.length > 0 || !!activeStroke;
   const hasHighlights = refineStrokes.length > 0 || !!activeRefineStroke;
-  touchupUndoBtn.disabled = touchupBusy || (touchupHistory.length <= 1 && !paintingManual && !hasHighlights);
-  touchupRedoBtn.disabled = touchupBusy || paintingManual || hasHighlights || touchupRedo.length === 0;
+  touchupUndoBtn.disabled = touchupBusy || (touchupHistory.length <= 1 && !hasHighlights);
+  touchupRedoBtn.disabled = touchupBusy || hasHighlights || touchupRedo.length === 0;
   refineApplyBtn.disabled = touchupBusy || !hasHighlights;
   refineClearBtn.disabled = touchupBusy || !hasHighlights;
 }
 
-function syncGhostOverlay() {
-  const show = touchupActive && !isAiRefineMode() && ghostOverlayEnabled && !!originalImg.src;
-  if (show && resultGhostImg.src !== originalImg.src) {
-    resultGhostImg.src = originalImg.src;
-  }
-  resultGhostImg.classList.toggle("hidden", !show);
-  ghostOverlayBtn.classList.toggle("active-tool", ghostOverlayEnabled);
-}
-
-function syncRefineModeUi() {
-  const ai = isAiRefineMode();
-  refineEngineToggle.classList.toggle("hidden", !ai);
-  refineAiActions.classList.toggle("hidden", !ai);
-  ghostOverlayBtn.classList.toggle("hidden", ai);
-  if (touchupActive) {
-    refineCanvas.classList.toggle("hidden", !ai);
-    touchupCanvas.classList.toggle("hidden", ai);
-    if (!ai) vitmatteNotice.classList.add("hidden");
-  }
-  syncGhostOverlay();
-  touchupHint.textContent = ai
-    ? "Highlight missed areas on Original (green = Keep, red = Drop), then press Re-evaluate. Keys: [ ] size, E swap, Ctrl+Z undo."
-    : "Paint on Result to restore or erase pixels (Ghost shows Original behind). Keys: [ ] size, E swap, Ctrl+Z undo.";
-  if (touchupActive) {
-    positionTouchupCanvas();
-    updateUndoButton();
-  }
-}
-
-/** Lays the manual and AI-highlight overlay canvases exactly over Result and Original. Zoom and pan are CSS transforms applied to all of them. */
+/** Lays the AI-highlight overlay canvas exactly over Original. Zoom and pan are CSS transforms applied to both. */
 function positionTouchupCanvas() {
-  touchupCanvas.style.left = `${resultImg.offsetLeft}px`;
-  touchupCanvas.style.top = `${resultImg.offsetTop}px`;
-  touchupCanvas.style.width = `${resultImg.offsetWidth}px`;
-  touchupCanvas.style.height = `${resultImg.offsetHeight}px`;
-  touchupCanvas.width = Math.max(1, resultImg.offsetWidth);
-  touchupCanvas.height = Math.max(1, resultImg.offsetHeight);
-
   refineCanvas.style.left = `${originalImg.offsetLeft}px`;
   refineCanvas.style.top = `${originalImg.offsetTop}px`;
   refineCanvas.style.width = `${originalImg.offsetWidth}px`;
   refineCanvas.style.height = `${originalImg.offsetHeight}px`;
   refineCanvas.width = Math.max(1, originalImg.offsetWidth);
   refineCanvas.height = Math.max(1, originalImg.offsetHeight);
-
-  redrawOverlay();
   redrawRefineOverlay();
-}
-
-function redrawOverlay() {
-  const ctx = touchupCanvas.getContext("2d");
-  if (!ctx) return;
-  ctx.clearRect(0, 0, touchupCanvas.width, touchupCanvas.height);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  for (const stroke of overlayStrokes) {
-    const color = stroke.erase ? "rgba(255, 59, 48, 0.55)" : "rgba(52, 199, 89, 0.55)";
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = stroke.width;
-    if (stroke.points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.width / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-      for (const p of stroke.points.slice(1)) ctx.lineTo(p[0], p[1]);
-      ctx.stroke();
-    }
-  }
 }
 
 function redrawRefineOverlay() {
@@ -2179,62 +2142,56 @@ async function startTouchup() {
   touchupActive = true;
   touchupHistory = [currentResultPath];
   touchupRedo = [];
-  pendingStrokes = [];
-  overlayStrokes = [];
-  activeStroke = null;
-  activeOverlay = null;
   refineStrokes = [];
   refineOverlayStrokes = [];
   activeRefineStroke = null;
   activeRefineOverlay = null;
 
-  exportPopover.classList.add("hidden");
+  closeExportModal();
+  workspace.classList.add("refining");
+  originalFrame.classList.add("paint-active");
+  originalModePill.textContent = "Highlight Keep / Drop here";
+  originalModePill.classList.remove("hidden");
   touchupBar.classList.remove("hidden");
+  refineCanvas.classList.remove("hidden");
+  refineNextFlaggedBtn.classList.toggle("hidden", !batchTouchup);
   vitmatteNotice.classList.add("hidden");
   touchupBtn.classList.add("active-tool");
 
-  // Paint on the raw result (no edge, size or shadow effects), so every
-  // stroke lines up with the real pixels it changes.
+  // Show the raw result (without export effects) while refining so edges match the real cutout.
   await showResultFile(currentResultPath);
-  syncRefineModeUi();
+  positionTouchupCanvas();
   updateBrushCursorSize();
   updateUndoButton();
-  setStatus("Refine Cutout: highlight missed parts on Original and click Re-evaluate, or switch to Brush + / −.");
+  setStatus("Highlight missed areas on Original (green = Keep, red = Drop), then press Re-evaluate.");
 }
 
-/** Leaves Refine Cutout mode right away, without applying strokes that are still waiting. */
+/** Leaves Refine Cutout mode right away and clears un-evaluated highlights. */
 function endTouchup() {
-  window.clearTimeout(touchupFlushTimer);
   touchupActive = false;
   touchupRedo = [];
-  pendingStrokes = [];
-  overlayStrokes = [];
-  activeStroke = null;
-  activeOverlay = null;
   refineStrokes = [];
   refineOverlayStrokes = [];
   activeRefineStroke = null;
   activeRefineOverlay = null;
+  workspace.classList.remove("refining");
+  originalFrame.classList.remove("paint-active");
+  originalModePill.classList.add("hidden");
   touchupBar.classList.add("hidden");
+  refineNextFlaggedBtn.classList.add("hidden");
   vitmatteNotice.classList.add("hidden");
-  touchupCanvas.classList.add("hidden");
   refineCanvas.classList.add("hidden");
-  resultGhostImg.classList.add("hidden");
   brushCursor.classList.add("hidden");
   touchupBtn.classList.remove("active-tool");
-  redrawOverlay();
   redrawRefineOverlay();
 }
 
-/** Applies whatever was just painted, then leaves Refine Cutout mode and brings back the normal preview. */
+/** Leaves Refine Cutout mode and restores the live effects preview (or advances to the next flagged batch item). */
 async function finishTouchup() {
   if (!touchupActive) return;
-  window.clearTimeout(touchupFlushTimer);
   while (touchupBusy) await new Promise((r) => window.setTimeout(r, 50));
-  await flushTouchups();
   const changed = touchupHistory.length > 1;
   endTouchup();
-  // Refining batch images from the contact sheet: keep the result and go on to the next one.
   if (batchTouchup) {
     await advanceBatchTouchup(changed);
     return;
@@ -2244,44 +2201,8 @@ async function finishTouchup() {
   void refreshResultPreview();
 }
 
-async function flushTouchups() {
-  if (touchupBusy || pendingStrokes.length === 0 || !currentResultPath) return;
-
-  touchupBusy = true;
-  updateUndoButton();
-  const strokes = pendingStrokes;
-  pendingStrokes = [];
-  setStatus("Applying brush refinement\u2026");
-  try {
-    const newPath = await invoke<string>("apply_touchup", { resultPath: currentResultPath, strokes });
-    touchupHistory.push(newPath);
-    touchupRedo = [];
-    currentResultPath = newPath;
-    await showResultFile(newPath);
-    // The new image already contains these strokes, so the overlay can go.
-    overlayStrokes = [];
-    redrawOverlay();
-    setStatus("Refine Cutout: keep editing, or press Done.");
-  } catch (err) {
-    console.error("apply_touchup failed:", err);
-    showToast(readableError(err), true);
-    setStatus("Refinement failed.", "error");
-    overlayStrokes = [];
-    redrawOverlay();
-  } finally {
-    touchupBusy = false;
-    updateUndoButton();
-  }
-}
-
 async function runRefineReevaluate() {
   if (touchupBusy || refineStrokes.length === 0 || !currentImagePath || !currentResultPath) return;
-
-  // Flush any pending manual brush strokes first so we refine on top of them.
-  if (pendingStrokes.length > 0) {
-    window.clearTimeout(touchupFlushTimer);
-    await flushTouchups();
-  }
 
   // If ViTMatte is selected, double-check that the optional model is installed.
   if (refineEngine === "vitmatte") {
@@ -2318,7 +2239,7 @@ async function runRefineReevaluate() {
     await showResultFile(res.resultPath);
     clearRefineHighlights();
     const secs = (res.elapsedMs / 1000).toFixed(1);
-    setStatus(`Re-evaluated with ${engineLabel} (${secs}s). Highlight another area or press Done.`, "success");
+    setStatus(`Re-evaluated with ${engineLabel} (${secs}s). Highlight more areas or press Esc when finished.`, "success");
   } catch (err) {
     console.error("refine_cutout failed:", err);
     showToast(readableError(err), true);
@@ -2329,67 +2250,9 @@ async function runRefineReevaluate() {
   }
 }
 
-// Painting on Result pane (manual Brush + / Brush -)
-touchupCanvas.addEventListener("pointerdown", (e) => {
-  if (!touchupActive || touchupBusy || isAiRefineMode() || e.button !== 0) return;
-  touchupCanvas.setPointerCapture(e.pointerId);
-
-  const rect = touchupCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
-  const diameter = Number(brushSize.value);
-  const erase = brushIsErase();
-  // The brush ring is a fixed size on screen, so zooming in makes it cover
-  // fewer image pixels.
-  const radius = (diameter / 2 / zoom) * (resultImg.naturalWidth / Math.max(1, resultImg.offsetWidth));
-
-  activeStroke = { erase, radius, points: [[fx * resultImg.naturalWidth, fy * resultImg.naturalHeight]] };
-  activeOverlay = { erase, width: diameter / zoom, points: [[fx * touchupCanvas.width, fy * touchupCanvas.height]] };
-  overlayStrokes.push(activeOverlay);
-  window.clearTimeout(touchupFlushTimer);
-  redrawOverlay();
-  updateUndoButton();
-});
-
-touchupCanvas.addEventListener("pointermove", (e) => {
-  brushCursor.classList.remove("hidden");
-  brushCursor.style.left = `${e.clientX}px`;
-  brushCursor.style.top = `${e.clientY}px`;
-
-  if (!activeStroke || !activeOverlay || !touchupCanvas.hasPointerCapture(e.pointerId)) return;
-  const rect = touchupCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
-
-  const cx = fx * touchupCanvas.width;
-  const cy = fy * touchupCanvas.height;
-  const last = activeOverlay.points[activeOverlay.points.length - 1];
-  if (Math.hypot(cx - last[0], cy - last[1]) < 0.5) return;
-
-  activeStroke.points.push([fx * resultImg.naturalWidth, fy * resultImg.naturalHeight]);
-  activeOverlay.points.push([cx, cy]);
-  redrawOverlay();
-});
-
-function endStroke() {
-  if (!activeStroke) return;
-  pendingStrokes.push(activeStroke);
-  activeStroke = null;
-  activeOverlay = null;
-  updateUndoButton();
-  // Strokes painted close together are applied as one batch, since each
-  // batch re-saves the full-resolution result.
-  window.clearTimeout(touchupFlushTimer);
-  touchupFlushTimer = window.setTimeout(() => void flushTouchups(), 350);
-}
-
-touchupCanvas.addEventListener("pointerup", endStroke);
-touchupCanvas.addEventListener("pointercancel", endStroke);
-touchupCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
-
 // Painting on Original pane (Keep / Drop AI highlights)
 refineCanvas.addEventListener("pointerdown", (e) => {
-  if (!touchupActive || touchupBusy || !isAiRefineMode() || e.button !== 0) return;
+  if (!touchupActive || touchupBusy || e.button !== 0) return;
   refineCanvas.setPointerCapture(e.pointerId);
 
   const rect = refineCanvas.getBoundingClientRect();
@@ -2446,7 +2309,7 @@ brushModeToggle.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
   if (!btn) return;
   const mode = btn.dataset.brush as RefineToolMode | undefined;
-  if (mode) setBrushMode(mode);
+  if (mode === "keep" || mode === "drop") setBrushMode(mode);
 });
 
 refineEngineToggle.addEventListener("click", async (e) => {
@@ -2491,11 +2354,6 @@ vitmatteDismissBtn.addEventListener("click", () => {
   vitmatteNotice.classList.add("hidden");
 });
 
-ghostOverlayBtn.addEventListener("click", () => {
-  ghostOverlayEnabled = !ghostOverlayEnabled;
-  syncGhostOverlay();
-});
-
 refineClearBtn.addEventListener("click", clearRefineHighlights);
 refineApplyBtn.addEventListener("click", () => void runRefineReevaluate());
 
@@ -2509,16 +2367,6 @@ async function undoTouchup() {
     refineStrokes.pop();
     refineOverlayStrokes.pop();
     redrawRefineOverlay();
-    updateUndoButton();
-    return;
-  }
-
-  // Manual brush strokes that haven't been flushed yet are simply dropped.
-  if (pendingStrokes.length > 0) {
-    window.clearTimeout(touchupFlushTimer);
-    pendingStrokes = [];
-    overlayStrokes = [];
-    redrawOverlay();
     updateUndoButton();
     return;
   }
@@ -2543,9 +2391,8 @@ async function redoTouchup() {
 touchupUndoBtn.addEventListener("click", () => void undoTouchup());
 touchupRedoBtn.addEventListener("click", () => void redoTouchup());
 
-// Keyboard shortcuts while refining: [ and ] change brush size, E swaps
-// Keep/Drop (in AI mode) or Brush+/Brush- (in manual mode), Ctrl+Z undoes,
-// Ctrl+Shift+Z or Ctrl+Y redoes. Typing in a text field is left alone.
+// Keyboard shortcuts while refining: [ and ] change brush size, E swaps Keep/Drop,
+// Enter runs Re-evaluate, Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes.
 window.addEventListener("keydown", (e) => {
   if (!touchupActive) return;
   const target = e.target as HTMLElement | null;
@@ -2563,6 +2410,11 @@ window.addEventListener("keydown", (e) => {
     void redoTouchup();
   } else if (e.ctrlKey || e.metaKey || e.altKey) {
     return;
+  } else if (e.key === "Enter") {
+    if (refineStrokes.length > 0 && !touchupBusy) {
+      e.preventDefault();
+      void runRefineReevaluate();
+    }
   } else if (e.key === "[" || e.key === "]") {
     const step = e.key === "]" ? 6 : -6;
     const min = Number(brushSize.min);
@@ -2570,11 +2422,7 @@ window.addEventListener("keydown", (e) => {
     brushSize.value = String(Math.max(min, Math.min(max, Number(brushSize.value) + step)));
     updateBrushCursorSize();
   } else if (key === "e") {
-    const mode = currentBrushMode();
-    if (mode === "keep") setBrushMode("drop");
-    else if (mode === "drop") setBrushMode("keep");
-    else if (mode === "restore") setBrushMode("erase");
-    else setBrushMode("restore");
+    setBrushMode(currentBrushMode() === "keep" ? "drop" : "keep");
   }
 });
 
@@ -2586,7 +2434,8 @@ touchupBtn.addEventListener("click", () => {
   }
 });
 
-touchupDoneBtn.addEventListener("click", () => void finishTouchup());
+touchupCloseBtn.addEventListener("click", () => void finishTouchup());
+refineNextFlaggedBtn.addEventListener("click", () => void finishTouchup());
 
 window.addEventListener("resize", () => {
   if (touchupActive) positionTouchupCanvas();
@@ -2810,22 +2659,29 @@ window.addEventListener("paste", async (e) => {
 // ---------- Keyboard shortcuts ----------
 
 window.addEventListener("keydown", (e) => {
-  // Never intercept keys while the user is typing in an input/textarea (none
-  // currently exist in this UI, but this keeps the shortcut safe if one is
-  // added later).
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
   if (e.key === "Enter") {
-    if (touchupActive || eraseActive) return;
+    if (
+      touchupActive ||
+      eraseActive ||
+      !welcomeOverlay.classList.contains("hidden") ||
+      !settingsOverlay.classList.contains("hidden") ||
+      !exportOverlay.classList.contains("hidden")
+    ) {
+      return;
+    }
     if (!workspace.classList.contains("hidden") && !removeBgBtn.disabled) {
       removeBgBtn.click();
     } else if (!batchWorkspace.classList.contains("hidden") && !batchStartBtn.disabled) {
       batchStartBtn.click();
     }
   } else if (e.key === "Escape") {
-    if (!exportPopover.classList.contains("hidden")) {
-      exportPopover.classList.add("hidden");
+    if (!welcomeOverlay.classList.contains("hidden")) {
+      void dismissWelcomeModal(false);
+    } else if (!exportOverlay.classList.contains("hidden")) {
+      closeExportModal();
     } else if (touchupActive) {
       void finishTouchup();
     } else if (eraseActive) {
@@ -3493,6 +3349,7 @@ let gpuMode: GpuMode = (() => {
   const saved = window.localStorage.getItem(GPU_STORAGE_KEY);
   return saved === "on" || saved === "off" ? saved : "auto";
 })();
+let lastGpuStatus: GpuStatus | null = null;
 
 async function refreshGpuStatus() {
   for (const btn of gpuToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
@@ -3500,6 +3357,7 @@ async function refreshGpuStatus() {
   }
   try {
     const s = await invoke<GpuStatus>("gpu_status");
+    lastGpuStatus = s;
     gpuExperimentalNote.classList.toggle("hidden", !s.experimental);
     let text: string;
     if (!s.technology) {
@@ -3531,6 +3389,7 @@ async function refreshGpuStatus() {
       text += ` Reason: ${s.lastError.slice(0, 300)}`;
     }
     gpuStatusText.textContent = text;
+    if (typeof renderModelDownloads === "function") renderModelDownloads();
   } catch (err) {
     console.warn("gpu_status failed:", err);
   }
@@ -3614,6 +3473,7 @@ async function refreshMemoryStatus() {
       s.resolutionPercent >= 100
         ? "Full: the AI runs at each model's own size."
         : `Reduced: the AI runs at about ${s.resolutionPercent}% of each model's own size.`;
+    if (typeof renderModelDownloads === "function") renderModelDownloads();
   } catch (err) {
     console.warn("memory_status failed:", err);
   }
@@ -3822,9 +3682,7 @@ async function initModelPicker() {
   }
 }
 
-// ---------- Model downloads (Lite installer) ----------
-// The Lite installer ships only the Fast model. The others are downloaded
-// from this version's GitHub release when the user clicks Download.
+// ---------- Built-in & optional model catalog + hardware recommendation ----------
 
 interface BundledModelStatus {
   key: string;
@@ -3839,7 +3697,67 @@ interface ModelDownloadProgress {
   total: number;
 }
 
+interface ModelCatalogItem {
+  key: string;
+  shortTitle: string;
+  sublabel: string;
+  fullLabel: string;
+  sizeLabel: string;
+  group: "cutout" | "addon";
+  nonCommercial?: boolean;
+}
+
+const MODEL_CATALOG: ModelCatalogItem[] = [
+  { key: "fast", shortTitle: "Fast", sublabel: "U2Netp · quick", fullLabel: "Fast · U2Netp", sizeLabel: "~4 MB", group: "cutout" },
+  { key: "balanced", shortTitle: "Balanced", sublabel: "IS-Net · everyday", fullLabel: "Balanced · IS-Net", sizeLabel: "~170 MB", group: "cutout" },
+  { key: "best", shortTitle: "Best", sublabel: "BiRefNet Lite", fullLabel: "Best · BiRefNet Lite", sizeLabel: "~214 MB", group: "cutout" },
+  { key: "best-plus", shortTitle: "Best+", sublabel: "BiRefNet Full", fullLabel: "Best+ · BiRefNet Full", sizeLabel: "~467 MB", group: "cutout" },
+  { key: "eraser", shortTitle: "Object Eraser", sublabel: "LaMa inpainting", fullLabel: "Object Eraser · LaMa", sizeLabel: "~198 MB", group: "addon" },
+  { key: "refiner", shortTitle: "AI Matting", sublabel: "ViTMatte-Small", fullLabel: "AI Matting · ViTMatte", sizeLabel: "~104 MB", group: "addon", nonCommercial: true },
+];
+
+interface HardwareRecommendation {
+  key: "fast" | "balanced" | "best" | "best-plus";
+  hwPillText: string;
+  hwHintText: string;
+}
+
+function getHardwareRecommendation(): HardwareRecommendation {
+  const totalMb = memoryStatus?.totalMb ?? null;
+  const totalGb = totalMb ? Math.round(totalMb / 1024) : null;
+  const hasDedicatedGpu =
+    !!lastGpuStatus &&
+    (lastGpuStatus.adapters.some((a) => a.dedicated) ||
+      (lastGpuStatus.usingGpu && lastGpuStatus.technology === "CoreML") ||
+      (lastGpuStatus.usingGpu && !!lastGpuStatus.card));
+  const gpuShort = hasDedicatedGpu
+    ? lastGpuStatus?.card || (lastGpuStatus?.technology === "CoreML" ? "Apple Silicon" : "Dedicated GPU")
+    : "CPU";
+
+  let key: HardwareRecommendation["key"];
+  if (totalMb !== null && totalMb < 6144) {
+    key = "fast";
+  } else if (hasDedicatedGpu && (totalMb === null || totalMb >= 15360)) {
+    key = "best-plus";
+  } else if (hasDedicatedGpu || (totalMb !== null && totalMb >= 11264 && !memoryStatus?.lowMemory)) {
+    key = "best";
+  } else {
+    key = "balanced";
+  }
+
+  const hwParts: string[] = [];
+  if (hasDedicatedGpu) hwParts.push(gpuShort.length > 26 ? `${gpuShort.slice(0, 24)}\u2026` : gpuShort);
+  else hwParts.push("CPU");
+  if (totalGb !== null) hwParts.push(`${totalGb} GB RAM`);
+
+  const hwPillText = hwParts.join(" \u00b7 ");
+  const recItem = MODEL_CATALOG.find((m) => m.key === key);
+  const hwHintText = `${hwPillText} \u2192 ${recItem?.shortTitle ?? key} recommended`;
+  return { key, hwPillText, hwHintText };
+}
+
 const modelsSection = document.getElementById("modelsSection") as HTMLElement;
+const modelsHwHint = document.getElementById("modelsHwHint") as HTMLElement;
 const modelDownloadList = document.getElementById("modelDownloadList") as HTMLElement;
 let bundledStatus: BundledModelStatus[] = [];
 let downloadingKey: string | null = null;
@@ -3851,87 +3769,143 @@ function megabytes(bytes: number): string {
 }
 
 function renderModelDownloads() {
-  // A Full install has every model and nothing downloaded: nothing to show.
-  const nothingToDo = bundledStatus.every((s) => s.installed && !s.downloaded) && !downloadingKey;
-  modelsSection.classList.toggle("hidden", bundledStatus.length === 0 || nothingToDo);
+  modelsSection.classList.remove("hidden");
+  const rec = getHardwareRecommendation();
+  modelsHwHint.textContent = rec.hwHintText;
 
+  const statusByKey = new Map(bundledStatus.map((s) => [s.key, s]));
   modelDownloadList.innerHTML = "";
-  for (const s of bundledStatus) {
-    const row = document.createElement("div");
-    row.className = "model-dl-row";
 
-    const top = document.createElement("div");
-    top.className = "model-dl-top";
-    const name = document.createElement("span");
-    name.textContent = MODEL_NAMES[s.key] ?? s.key;
-    const actions = document.createElement("div");
-    actions.className = "model-dl-actions";
+  const groups: Array<{ label: string; items: ModelCatalogItem[] }> = [
+    { label: "Cutout Models", items: MODEL_CATALOG.filter((m) => m.group === "cutout") },
+    { label: "Optional Add-ons", items: MODEL_CATALOG.filter((m) => m.group === "addon") },
+  ];
 
-    const status = document.createElement("div");
-    status.className = "model-dl-status";
+  for (const group of groups) {
+    const heading = document.createElement("div");
+    heading.className = "model-group-label";
+    heading.textContent = group.label;
+    modelDownloadList.appendChild(heading);
 
-    if (downloadingKey === s.key) {
-      const cancel = document.createElement("button");
-      cancel.className = "edge-reset";
-      cancel.textContent = "Cancel";
-      cancel.addEventListener("click", () => void invoke("cancel_model_download"));
-      actions.appendChild(cancel);
+    for (const item of group.items) {
+      const s: BundledModelStatus = statusByKey.get(item.key) ?? {
+        key: item.key,
+        installed: false,
+        downloaded: false,
+      };
+      const row = document.createElement("div");
+      row.className = "model-dl-row";
 
-      const p = downloadProgress;
-      const bar = document.createElement("div");
-      bar.className = "model-progress";
-      const fill = document.createElement("div");
-      fill.className = "model-progress-bar";
-      const percent = p && p.total > 0 ? Math.min(100, (p.downloaded / p.total) * 100) : 0;
-      fill.style.width = `${percent}%`;
-      bar.appendChild(fill);
+      const top = document.createElement("div");
+      top.className = "model-dl-top";
 
-      status.textContent =
-        !p || p.phase === "starting"
-          ? "Connecting..."
-          : p.phase === "verifying"
-            ? "Checking the file..."
-            : `${megabytes(p.downloaded)} of ${megabytes(p.total)} MB`;
-      top.append(name, actions);
-      row.append(top, bar, status);
-    } else {
-      if (!s.installed) {
-        const get = document.createElement("button");
-        get.className = "edge-reset";
-        get.textContent = downloadMessage?.key === s.key && downloadMessage.isError ? "Retry" : "Download";
-        get.disabled = downloadingKey !== null;
-        get.addEventListener("click", () => void startModelDownload(s.key));
-        actions.appendChild(get);
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "model-dl-name-wrap";
+
+      const name = document.createElement("span");
+      name.className = "model-dl-name";
+      name.textContent = item.fullLabel;
+      nameWrap.appendChild(name);
+
+      const sizeEl = document.createElement("span");
+      sizeEl.className = "model-dl-size";
+      sizeEl.textContent = item.sizeLabel;
+      nameWrap.appendChild(sizeEl);
+
+      if (item.key === rec.key) {
+        const pill = document.createElement("span");
+        pill.className = "model-pill recommended";
+        pill.textContent = "Recommended";
+        nameWrap.appendChild(pill);
+      }
+
+      if (item.nonCommercial) {
+        const pill = document.createElement("span");
+        pill.className = "model-pill noncommercial";
+        pill.textContent = "Non-commercial";
+        pill.title = "Trained on a non-commercial research dataset; optional download from Hugging Face";
+        nameWrap.appendChild(pill);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "model-dl-actions";
+
+      if (downloadingKey === item.key) {
+        const cancel = document.createElement("button");
+        cancel.className = "edge-reset";
+        cancel.textContent = "Cancel";
+        cancel.addEventListener("click", () => void invoke("cancel_model_download"));
+        actions.appendChild(cancel);
+
+        const p = downloadProgress;
+        const bar = document.createElement("div");
+        bar.className = "model-progress";
+        const fill = document.createElement("div");
+        fill.className = "model-progress-bar";
+        const percent = p && p.total > 0 ? Math.min(100, (p.downloaded / p.total) * 100) : 0;
+        fill.style.width = `${percent}%`;
+        bar.appendChild(fill);
+
+        const status = document.createElement("div");
+        status.className = "model-dl-status tabular";
         status.textContent =
-          s.key === "refiner"
-            ? "Not installed \u00b7 optional, non-commercial dataset weights"
-            : "Not installed";
-      } else if (s.downloaded) {
-        const remove = document.createElement("button");
-        remove.className = "edge-reset";
-        remove.textContent = "Remove";
-        remove.disabled = downloadingKey !== null;
-        remove.addEventListener("click", async () => {
-          try {
-            await invoke("delete_downloaded_model", { key: s.key });
-            await refreshModelDownloads();
-          } catch (err) {
-            showToast(readableError(err), true);
-          }
-        });
-        actions.appendChild(remove);
-        status.textContent = "Downloaded";
+          !p || p.phase === "starting"
+            ? "Connecting\u2026"
+            : p.phase === "verifying"
+              ? "Verifying SHA-256\u2026"
+              : `${megabytes(p.downloaded)} / ${megabytes(p.total)} MB`;
+        top.append(nameWrap, actions);
+        row.append(top, bar, status);
       } else {
-        status.textContent = "Installed";
+        if (!s.installed) {
+          const get = document.createElement("button");
+          get.className = "btn btn-ghost btn-small";
+          get.textContent = downloadMessage?.key === item.key && downloadMessage.isError ? "Retry" : "Download";
+          get.disabled = downloadingKey !== null;
+          get.addEventListener("click", () => void startModelDownload(item.key));
+          actions.appendChild(get);
+        } else if (s.downloaded) {
+          const badge = document.createElement("span");
+          badge.className = "model-pill downloaded";
+          badge.textContent = "Downloaded";
+          const remove = document.createElement("button");
+          remove.className = "edge-reset";
+          remove.textContent = "Remove";
+          remove.disabled = downloadingKey !== null;
+          remove.addEventListener("click", async () => {
+            try {
+              await invoke("delete_downloaded_model", { key: item.key });
+              await refreshModelDownloads();
+            } catch (err) {
+              showToast(readableError(err), true);
+            }
+          });
+          actions.append(badge, remove);
+        } else {
+          const badge = document.createElement("span");
+          badge.className = "model-pill bundled";
+          badge.textContent = "Bundled";
+          actions.appendChild(badge);
+        }
+
+        top.append(nameWrap, actions);
+        row.appendChild(top);
+
+        if (downloadMessage?.key === item.key) {
+          const status = document.createElement("div");
+          status.className = "model-dl-status";
+          status.textContent = downloadMessage.text;
+          status.classList.toggle("error", downloadMessage.isError);
+          row.appendChild(status);
+        }
       }
-      if (downloadMessage?.key === s.key) {
-        status.textContent = downloadMessage.text;
-        status.classList.toggle("error", downloadMessage.isError);
-      }
-      top.append(name, actions);
-      row.append(top, status);
+
+      modelDownloadList.appendChild(row);
     }
-    modelDownloadList.appendChild(row);
+  }
+
+  if (typeof renderWelcomeModelState === "function") {
+    renderWelcomeModelState();
   }
 }
 
@@ -4005,7 +3979,7 @@ function updateSheetToolbar() {
   const count = flaggedItems().length;
   sheetFlagCount.textContent = count > 0 ? `${count} flagged` : "Click a cutout to flag it";
   sheetFixBtn.disabled = count === 0 || isBatchProcessing;
-  sheetFixBtn.textContent = count > 0 ? `Touch up flagged (${count})` : "Touch up flagged";
+  sheetFixBtn.textContent = count > 0 ? `Refine flagged (${count})` : "Refine flagged";
 }
 
 function setBatchView(view: "list" | "sheet") {
@@ -4043,7 +4017,7 @@ function renderSheet() {
     const cell = document.createElement("div");
     cell.className = flagged ? "sheet-cell flagged" : "sheet-cell";
     cell.dataset.path = item.sourcePath;
-    cell.title = "Click to flag it for touch-up. Double-click to touch it up now.";
+    cell.title = "Click to flag for Refine Cutout. Double-click to refine now.";
 
     const thumb = document.createElement("div");
     thumb.className = "sheet-thumb";
@@ -4348,11 +4322,11 @@ function dropResultAfterPhotoChange() {
 async function startErase() {
   if (!currentImagePath || isProcessing || eraseActive) return;
   if (touchupActive) {
-    showToast("Press Done on the touch-up first.", true);
+    showToast("Close Refine Cutout first.", true);
     return;
   }
 
-  // The eraser needs its own model (a download in the Lite installer).
+  // The eraser needs its own model (a download in the Lite package).
   try {
     const status = await invoke<BundledModelStatus[]>("bundled_models_status");
     const eraser = status.find((s) => s.key === "eraser");
@@ -4373,14 +4347,17 @@ async function startErase() {
   eraseActiveStroke = null;
   eraseActiveOverlay = null;
 
-  exportPopover.classList.add("hidden");
+  closeExportModal();
+  originalFrame.classList.add("paint-active");
+  originalModePill.textContent = "Paint objects to erase";
+  originalModePill.classList.remove("hidden");
   eraseBar.classList.remove("hidden");
   eraseCanvas.classList.remove("hidden");
   eraseBtn.classList.add("active-tool");
   positionEraseCanvas();
   updateEraseCursor();
   updateEraseButtons();
-  setStatus("Erase object: paint over what you want gone in the Original, then press Erase it.");
+  setStatus("Erase object: paint over what you want gone in Original, then press Erase it.");
 }
 
 /** Leaves the eraser. Strokes that were not erased yet are dropped. */
@@ -4390,6 +4367,8 @@ function endErase() {
   eraseOverlay = [];
   eraseActiveStroke = null;
   eraseActiveOverlay = null;
+  originalFrame.classList.remove("paint-active");
+  originalModePill.classList.add("hidden");
   eraseBar.classList.add("hidden");
   eraseCanvas.classList.add("hidden");
   brushCursor.classList.add("hidden");
@@ -4412,7 +4391,7 @@ async function applyErase() {
     eraseOverlay = [];
     redrawEraseOverlay();
     dropResultAfterPhotoChange();
-    setStatus("Erased. Paint more, press Done, or remove the background.", "success");
+    setStatus("Erased. Paint more, press Esc, or remove the background.", "success");
   } catch (err) {
     console.error("erase_objects failed:", err);
     showToast(readableError(err), true);
@@ -4554,12 +4533,10 @@ function applyZoom() {
   const t = `translate(${panX}px, ${panY}px) scale(${zoom})`;
   originalImg.style.transform = t;
   resultImg.style.transform = t;
-  resultGhostImg.style.transform = t;
-  touchupCanvas.style.transform = t;
   refineCanvas.style.transform = t;
   eraseCanvas.style.transform = t;
   compareImg.style.transform = t;
-  zoomResetBtn.textContent = zoom === 1 ? "1:1" : `${Math.round(zoom * 100)}%`;
+  zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
   originalFrame.classList.toggle("zoomed", zoom > 1);
   resultFrame.classList.toggle("zoomed", zoom > 1);
 }
@@ -4651,6 +4628,7 @@ interface PluginInstallStatus {
   outdatedCount: number;
   liveRegistered: boolean;
   installedFolder: string | null;
+  missingPlugins?: string[];
 }
 
 interface PhotoCraftStatus {
@@ -4675,6 +4653,7 @@ interface PhotoCraftConfig {
   minimizeToTray: boolean;
   hideSourceOnCutout: boolean;
   autoInstallMenuPlugins: boolean;
+  onboardingCompleted: boolean;
 }
 
 interface PulledLayer {
@@ -4716,6 +4695,7 @@ const DEFAULT_PLUGIN_STATUS: PluginInstallStatus = {
   outdatedCount: 0,
   liveRegistered: false,
   installedFolder: null,
+  missingPlugins: ["Cutout: Mask", "Cutout: Cutout Layer", "Cutout: Open in Editor"],
 };
 
 const pcStatusPill = document.getElementById("pcStatusPill") as HTMLButtonElement;
@@ -4728,13 +4708,15 @@ const pcPluginBadge = document.getElementById("pcPluginBadge") as HTMLElement;
 const pcInstallPluginsBtn = document.getElementById("pcInstallPluginsBtn") as HTMLButtonElement;
 const pcInstallPluginsDirBtn = document.getElementById("pcInstallPluginsDirBtn") as HTMLButtonElement;
 const pcPluginInstallHint = document.getElementById("pcPluginInstallHint") as HTMLElement;
-const pcTrayCheck = document.getElementById("pcTrayCheck") as HTMLInputElement;
+const pcMissingList = document.getElementById("pcMissingList") as HTMLElement;
+const pcTrayToggle = document.getElementById("pcTrayToggle") as HTMLElement;
 const pcHideSourceCheck = document.getElementById("pcHideSourceCheck") as HTMLInputElement;
 const pcAutoInstallCheck = document.getElementById("pcAutoInstallCheck") as HTMLInputElement;
 const pcPortInput = document.getElementById("pcPortInput") as HTMLInputElement;
 const pcReconnectBtn = document.getElementById("pcReconnectBtn") as HTMLButtonElement;
 
 const pcDropLabel = document.getElementById("pcDropLabel") as HTMLElement;
+const pcDropPluginAlert = document.getElementById("pcDropPluginAlert") as HTMLElement;
 const pcDropChooseBtn = document.getElementById("pcDropChooseBtn") as HTMLButtonElement;
 const pcDropLaunchBtn = document.getElementById("pcDropLaunchBtn") as HTMLButtonElement;
 const pcDropInstallPluginsBtn = document.getElementById("pcDropInstallPluginsBtn") as HTMLButtonElement;
@@ -4742,8 +4724,29 @@ const pcDropPullBtn = document.getElementById("pcDropPullBtn") as HTMLButtonElem
 const pcDropQuickMaskBtn = document.getElementById("pcDropQuickMaskBtn") as HTMLButtonElement;
 const pcDropQuickCutoutBtn = document.getElementById("pcDropQuickCutoutBtn") as HTMLButtonElement;
 
+const pcEditContext = document.getElementById("pcEditContext") as HTMLElement;
+const pcEditTitle = document.getElementById("pcEditTitle") as HTMLElement;
+const pcUnlinkBtn = document.getElementById("pcUnlinkBtn") as HTMLButtonElement;
 const pcApplyMaskBtn = document.getElementById("pcApplyMaskBtn") as HTMLButtonElement;
 const pcApplyCutoutBtn = document.getElementById("pcApplyCutoutBtn") as HTMLButtonElement;
+
+// Welcome modal DOM refs
+const welcomeOverlay = document.getElementById("welcomeOverlay") as HTMLElement;
+const welcomeCloseBtn = document.getElementById("welcomeCloseBtn") as HTMLButtonElement;
+const welcomeSkipBtn = document.getElementById("welcomeSkipBtn") as HTMLButtonElement;
+const welcomeDoneBtn = document.getElementById("welcomeDoneBtn") as HTMLButtonElement;
+const welcomeHwText = document.getElementById("welcomeHwText") as HTMLElement;
+const welcomeModelGrid = document.getElementById("welcomeModelGrid") as HTMLElement;
+const welcomeModelDlRow = document.getElementById("welcomeModelDlRow") as HTMLElement;
+const welcomeModelDlText = document.getElementById("welcomeModelDlText") as HTMLElement;
+const welcomeModelDlBtn = document.getElementById("welcomeModelDlBtn") as HTMLButtonElement;
+const welcomePcBadge = document.getElementById("welcomePcBadge") as HTMLElement;
+const welcomePcChooseBtn = document.getElementById("welcomePcChooseBtn") as HTMLButtonElement;
+const welcomePcActionBtn = document.getElementById("welcomePcActionBtn") as HTMLButtonElement;
+const welcomePcStatus = document.getElementById("welcomePcStatus") as HTMLElement;
+const welcomeTrayToggle = document.getElementById("welcomeTrayToggle") as HTMLElement;
+const welcomeThemeToggle = document.getElementById("welcomeThemeToggle") as HTMLElement;
+const reopenWelcomeBtn = document.getElementById("reopenWelcomeBtn") as HTMLButtonElement;
 
 let pcStatus: PhotoCraftStatus = {
   state: "offline",
@@ -4763,17 +4766,40 @@ let pcConfig: PhotoCraftConfig = {
   port: 18492,
   tokenFile: null,
   pluginsDir: null,
-  minimizeToTray: true,
+  minimizeToTray: false,
   hideSourceOnCutout: true,
   autoInstallMenuPlugins: true,
+  onboardingCompleted: false,
 };
 let pcSourceLayerId: number | null = null;
 let pcSourceLayerName: string | null = null;
+let pcSourceDocName: string | null = null;
 let pcBusy = false;
 
 function clearPhotoCraftLayerContext() {
   pcSourceLayerId = null;
   pcSourceLayerName = null;
+  pcSourceDocName = null;
+}
+
+/** Shows the clear PhotoCraft pill + accent bar and enforces single-primary-CTA hierarchy when editing a passed layer. */
+function syncPhotoCraftEditContext() {
+  const linked = pcSourceLayerId !== null;
+  workspace.classList.toggle("pc-linked", linked);
+  pcEditContext.classList.toggle("hidden", !linked);
+  fileNameEl.classList.toggle("hidden", linked);
+  if (linked) {
+    pcEditTitle.textContent = pcSourceDocName
+      ? `${pcSourceDocName} \u203a ${pcSourceLayerName ?? "Layer"}`
+      : (pcSourceLayerName ?? "Active layer");
+    exportBtn.classList.remove("btn-primary");
+    exportBtn.classList.add("btn-ghost");
+    exportBtn.textContent = "Save copy";
+  } else {
+    exportBtn.classList.remove("btn-ghost");
+    exportBtn.classList.add("btn-primary");
+    exportBtn.textContent = `Export ${FORMAT_LABELS[exportOptions.format]}`;
+  }
 }
 
 function activePhotoCraftModelLabel(): string {
@@ -4791,23 +4817,25 @@ function syncPhotoCraftApplyButtons(hasResult: boolean) {
   pcApplyCutoutBtn.disabled = !canApply;
 }
 
-function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean) {
+function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean, hasExe: boolean) {
   const p = plugins ?? DEFAULT_PLUGIN_STATUS;
+  const missing = p.missingPlugins ?? [];
   pcPluginBadge.classList.remove("not_installed", "update_available", "installed");
   pcPluginBadge.classList.add(p.state);
 
   if (p.state === "installed") {
-    pcPluginBadge.textContent = p.liveRegistered ? "Installed · Live" : "Installed";
+    pcPluginBadge.textContent = p.liveRegistered ? "Installed \u00b7 Live" : "Installed";
     pcInstallPluginsBtn.textContent = "Reinstall Menu Plug-ins";
     pcInstallPluginsBtn.classList.remove("btn-primary");
     pcInstallPluginsBtn.classList.add("btn-ghost");
     const loc = p.installedFolder
       ? `Found in ${p.installedFolder}${p.liveRegistered ? " and registered live in PhotoCraft" : ""}.`
-      : "Registered live in PhotoCraft under Filter › Plug-ins.";
-    pcPluginInstallHint.textContent = `All ${p.totalCount} menu plug-ins are up to date. ${loc} Requires this build of PhotoCraft Cutout running — click Reinstall anytime to refresh.`;
+      : "Registered live in PhotoCraft under Filter \u203a Plug-ins.";
+    pcPluginInstallHint.textContent = `All ${p.totalCount} menu plug-ins are up to date. ${loc}`;
+    pcMissingList.classList.add("hidden");
   } else if (p.state === "update_available") {
-    pcPluginBadge.textContent = "Update available";
-    pcInstallPluginsBtn.textContent = "Update Menu Plug-ins";
+    pcPluginBadge.textContent = missing.length > 0 ? `${missing.length} missing` : "Update available";
+    pcInstallPluginsBtn.textContent = missing.length > 0 ? "Install Missing Plug-ins" : "Update Menu Plug-ins";
     pcInstallPluginsBtn.classList.remove("btn-ghost");
     pcInstallPluginsBtn.classList.add("btn-primary");
     const detail =
@@ -4815,54 +4843,82 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
         ? `${p.outdatedCount} of ${p.totalCount} plug-ins differ from this build`
         : `${p.installedCount} of ${p.totalCount} plug-ins installed`;
     const loc = p.installedFolder ? ` in ${p.installedFolder}` : "";
-    pcPluginInstallHint.textContent = `Update available (${detail}${loc}). Click Update Menu Plug-ins to refresh PhotoCraft with this build's .wasm plug-ins.`;
+    pcPluginInstallHint.textContent = `Update available (${detail}${loc}). Click to refresh PhotoCraft with this build's .wasm plug-ins.`;
+    if (missing.length > 0) {
+      pcMissingList.textContent = `Missing: ${missing.join(", ")}`;
+      pcMissingList.classList.remove("hidden");
+    } else {
+      pcMissingList.classList.add("hidden");
+    }
   } else {
-    pcPluginBadge.textContent = "Not installed";
-    pcInstallPluginsBtn.textContent = "Install Menu Plug-ins (.wasm)";
-    pcInstallPluginsBtn.classList.toggle("btn-primary", connected);
-    pcInstallPluginsBtn.classList.toggle("btn-ghost", !connected);
+    pcPluginBadge.textContent = "Missing";
+    pcInstallPluginsBtn.textContent = "Install Menu Plug-ins";
+    pcInstallPluginsBtn.classList.toggle("btn-primary", connected || hasExe);
+    pcInstallPluginsBtn.classList.toggle("btn-ghost", !(connected || hasExe));
     pcPluginInstallHint.textContent =
-      "Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter › Plug-ins. Requires this build of PhotoCraft Cutout running and uses whichever model is selected.";
+      "Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter \u203a Plug-ins.";
+    if (missing.length > 0) {
+      pcMissingList.textContent = `Missing: ${missing.join(", ")}`;
+      pcMissingList.classList.remove("hidden");
+    } else {
+      pcMissingList.classList.add("hidden");
+    }
   }
 
-  const showDropPluginBtn = connected && p.state !== "installed";
-  pcDropInstallPluginsBtn.classList.toggle("hidden", !showDropPluginBtn);
-  pcDropInstallPluginsBtn.textContent = p.state === "update_available" ? "Update Plug-ins" : "Install Plug-ins";
+  const showPluginAlert = (connected || hasExe) && p.state !== "installed";
+  pcDropPluginAlert.classList.toggle("hidden", !showPluginAlert);
+  pcDropPluginAlert.textContent = p.state === "update_available" && missing.length === 0 ? "Update available" : "Plug-ins missing";
+  pcDropInstallPluginsBtn.classList.toggle("hidden", !showPluginAlert);
+  pcDropInstallPluginsBtn.textContent = p.state === "update_available" && missing.length === 0 ? "Update Plug-ins" : "Install Plug-ins";
   pcDropInstallPluginsBtn.disabled = pcBusy;
+
+  renderWelcomePhotoCraft();
 }
 
 function renderPhotoCraftStatus(status: PhotoCraftStatus) {
   pcStatus = { ...status, plugins: status.plugins ?? { ...DEFAULT_PLUGIN_STATUS } };
-  pcStatusPill.classList.remove("connected", "auth_required", "offline");
+  pcStatusPill.classList.remove("connected", "auth_required", "offline", "plugins_missing");
   pcStatusPill.classList.add(status.state);
 
   const connected = status.state === "connected";
   const hasDoc = connected && !!status.documentName;
   const hasExe = !!(status.exePath || pcConfig.exePath);
+  const pluginsMissing = (connected || hasExe) && pcStatus.plugins.state !== "installed";
   const modelTag = activePhotoCraftModelLabel();
+
+  if (pluginsMissing) {
+    pcStatusPill.classList.add("plugins_missing");
+  }
 
   if (connected) {
     const docSummary = status.documentName
-      ? `${status.documentName}${status.activeLayerName ? ` · ${status.activeLayerName}` : ""}`
+      ? `${status.documentName}${status.activeLayerName ? ` \u00b7 ${status.activeLayerName}` : ""}`
       : "No document open";
-    pcStatusPillText.textContent = status.documentName
-      ? `PhotoCraft: ${status.activeLayerName || status.documentName}`
-      : "PhotoCraft: Connected";
-    pcSettingsStatus.textContent = `Connected on 127.0.0.1:${status.port} (${status.source ?? "control"}) · ${docSummary}`;
+    if (pluginsMissing) {
+      pcStatusPillText.textContent =
+        pcStatus.plugins.state === "update_available" && !(pcStatus.plugins.missingPlugins?.length)
+          ? "PhotoCraft: Update plug-ins"
+          : "PhotoCraft: Plug-ins missing";
+    } else {
+      pcStatusPillText.textContent = status.documentName
+        ? `PhotoCraft: ${status.activeLayerName || status.documentName}`
+        : "PhotoCraft: Connected";
+    }
+    pcSettingsStatus.textContent = `Connected on 127.0.0.1:${status.port} (${status.source ?? "control"}) \u00b7 ${docSummary}`;
     pcDropLabel.textContent = status.documentName
-      ? `PhotoCraft connected · ${docSummary}${modelTag ? ` · Model: ${modelTag}` : ""}`
-      : "PhotoCraft connected — open an image in PhotoCraft to pull or cut out";
+      ? `PhotoCraft connected \u00b7 ${docSummary}${modelTag ? ` \u00b7 Model: ${modelTag}` : ""}`
+      : "PhotoCraft connected \u2014 open an image in PhotoCraft to pull or cut out";
   } else if (status.state === "auth_required") {
     pcStatusPillText.textContent = "PhotoCraft: Token needed";
     pcSettingsStatus.textContent = `PhotoCraft is listening on port ${status.port}, but the control token didn't match. Launch PhotoCraft from PhotoCraft Cutout or enable AI agents in PhotoCraft preferences.`;
-    pcDropLabel.textContent = "PhotoCraft found — launch via PhotoCraft Cutout to pair automatically";
+    pcDropLabel.textContent = "PhotoCraft found \u2014 launch via PhotoCraft Cutout to pair automatically";
   } else {
-    pcStatusPillText.textContent = "PhotoCraft: Offline";
+    pcStatusPillText.textContent = pluginsMissing ? "PhotoCraft: Plug-ins missing" : "PhotoCraft: Offline";
     pcSettingsStatus.textContent =
       "PhotoCraft is not connected. Select photocraft.exe and click Launch PhotoCraft, or enable AI Integrations in PhotoCraft.";
     pcDropLabel.textContent = hasExe
       ? "PhotoCraft companion"
-      : "PhotoCraft companion — select photocraft.exe to get started";
+      : "PhotoCraft companion \u2014 select photocraft.exe to get started";
   }
 
   pcDropChooseBtn.classList.toggle("hidden", connected || hasExe);
@@ -4882,24 +4938,40 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
     pcExePathLabel.textContent = pcConfig.exePath;
     pcExePathLabel.title = pcConfig.exePath;
   } else {
-    pcExePathLabel.textContent = "Not found automatically — click Choose photocraft.exe…";
+    pcExePathLabel.textContent = "Not found automatically \u2014 click Choose photocraft.exe\u2026";
     pcExePathLabel.title = "";
   }
 
-  renderPhotoCraftPluginStatus(pcStatus.plugins, connected);
+  renderPhotoCraftPluginStatus(pcStatus.plugins, connected, hasExe);
   syncPhotoCraftApplyButtons(!!currentResultPath);
 }
 
-function renderPhotoCraftConfig(cfg: PhotoCraftConfig) {
-  pcConfig = cfg;
-  pcTrayCheck.checked = cfg.minimizeToTray;
-  pcHideSourceCheck.checked = cfg.hideSourceOnCutout;
-  pcAutoInstallCheck.checked = cfg.autoInstallMenuPlugins;
-  pcPortInput.value = String(cfg.port || 18492);
-  if (cfg.exePath) {
-    pcExePathLabel.textContent = cfg.exePath;
-    pcExePathLabel.title = cfg.exePath;
+function syncTrayToggles(minimizeToTray: boolean) {
+  const mode = minimizeToTray ? "tray" : "exit";
+  for (const btn of pcTrayToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", btn.dataset.pcTray === mode);
   }
+  for (const btn of welcomeTrayToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", btn.dataset.welcomeTray === mode);
+  }
+}
+
+function renderPhotoCraftConfig(cfg: PhotoCraftConfig) {
+  pcConfig = {
+    ...pcConfig,
+    ...cfg,
+    minimizeToTray: cfg.minimizeToTray === true,
+    onboardingCompleted: cfg.onboardingCompleted === true,
+  };
+  syncTrayToggles(pcConfig.minimizeToTray);
+  pcHideSourceCheck.checked = pcConfig.hideSourceOnCutout;
+  pcAutoInstallCheck.checked = pcConfig.autoInstallMenuPlugins;
+  pcPortInput.value = String(pcConfig.port || 18492);
+  if (pcConfig.exePath) {
+    pcExePathLabel.textContent = pcConfig.exePath;
+    pcExePathLabel.title = pcConfig.exePath;
+  }
+  renderWelcomePhotoCraft();
 }
 
 async function savePhotoCraftConfigPatch(patch: Partial<PhotoCraftConfig>) {
@@ -4915,11 +4987,10 @@ async function savePhotoCraftConfigPatch(patch: Partial<PhotoCraftConfig>) {
 async function launchPhotoCraftFlow() {
   try {
     await invoke<string>("photocraft_launch", { exeOverride: null });
-    showToast("Launching PhotoCraft with control bridge enabled…");
+    showToast("Launching PhotoCraft with control bridge enabled\u2026");
   } catch (err) {
     const msg = readableError(err);
     showToast(msg, true);
-    // Open Settings directly on the PhotoCraft tab so the user can pick photocraft.exe.
     openSettingsModal("photocraft");
   }
 }
@@ -4933,11 +5004,12 @@ async function installPhotoCraftPlugins(targetDir: string | null = null) {
         : report.action === "reinstalled"
           ? "Reinstalled"
           : "Installed";
-    renderPhotoCraftPluginStatus(report.plugins, pcStatus.state === "connected");
+    pcStatus = { ...pcStatus, plugins: report.plugins };
+    renderPhotoCraftStatus(pcStatus);
     const liveMsg = report.liveInstalled
-      ? "Registered live in PhotoCraft under Filter › Plug-ins."
-      : "In PhotoCraft, point Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory.";
-    pcPluginInstallHint.textContent = `${verb} ${report.files.join(", ")} in ${report.folder}. ${liveMsg} Requires this build of PhotoCraft Cutout running.`;
+      ? "Registered live in PhotoCraft under Filter \u203a Plug-ins."
+      : "In PhotoCraft, point Edit \u203a Preferences \u203a Plug-ins \u203a Additional Plug-ins Folder to that directory.";
+    pcPluginInstallHint.textContent = `${verb} ${report.files.join(", ")} in ${report.folder}. ${liveMsg}`;
     showToast(
       report.liveInstalled
         ? `${verb} PhotoCraft menu plug-ins live!`
@@ -4957,13 +5029,15 @@ async function pullFromPhotoCraft(autoRunRemoval: boolean) {
     await loadImageFromPath(pulled.path);
     pcSourceLayerId = pulled.layerId;
     pcSourceLayerName = pulled.layerName;
+    pcSourceDocName = pulled.documentName;
     currentSourceName = `${pulled.documentName} - ${pulled.layerName}`;
     fileNameEl.textContent = `${pulled.layerName} (${pulled.documentName})`;
+    syncPhotoCraftEditContext();
     syncPhotoCraftApplyButtons(!!currentResultPath);
     if (autoRunRemoval) {
       removeBgBtn.click();
     } else {
-      setStatus(`Pulled "${pulled.layerName}" from PhotoCraft.`);
+      setStatus(`Editing "${pulled.layerName}" from PhotoCraft.`);
     }
   } catch (err) {
     showToast(readableError(err), true);
@@ -4978,7 +5052,7 @@ async function applyCurrentResultToPhotoCraft(mode: "mask" | "cutout") {
   if (!currentResultPath || pcBusy) return;
   pcBusy = true;
   syncPhotoCraftApplyButtons(!!currentResultPath);
-  setStatus(mode === "mask" ? "Applying Layer Mask in PhotoCraft…" : "Sending Cutout Layer to PhotoCraft…");
+  setStatus(mode === "mask" ? "Applying Layer Mask in PhotoCraft\u2026" : "Sending Cutout Layer to PhotoCraft\u2026");
   try {
     const res = await invoke<ApplyResult>("photocraft_apply_result", {
       resultPath: currentResultPath,
@@ -5006,8 +5080,8 @@ async function runQuickPhotoCraftRemove(mode: "mask" | "cutout") {
   const activeModel = modelSelect.value || null;
   showToast(
     mode === "mask"
-      ? "PhotoCraft: removing background (Layer Mask)…"
-      : "PhotoCraft: removing background (Cutout Layer)…",
+      ? "PhotoCraft: removing background (Layer Mask)\u2026"
+      : "PhotoCraft: removing background (Cutout Layer)\u2026",
   );
   try {
     const res = await invoke<QuickRemoveResult>("photocraft_quick_remove", {
@@ -5016,7 +5090,7 @@ async function runQuickPhotoCraftRemove(mode: "mask" | "cutout") {
     });
     const label = res.mode === "mask" ? "Applied Layer Mask" : "Created Cutout Layer";
     const secs = (res.elapsedMs / 1000).toFixed(1);
-    const via = res.backend ? ` · ${res.backend}` : "";
+    const via = res.backend ? ` \u00b7 ${res.backend}` : "";
     showToast(`${label} on "${res.layerName}" (${res.modelLabel}, ${secs}s${via})`);
   } catch (err) {
     showToast(readableError(err), true);
@@ -5048,8 +5122,209 @@ async function choosePhotoCraftExe() {
   }
 }
 
+// ---------- First-launch Welcome modal ----------
+
+let welcomeSelectedModel: string = "best";
+let welcomeMinimizeToTray = false;
+
+function renderWelcomeModelState() {
+  const rec = getHardwareRecommendation();
+  welcomeHwText.textContent = rec.hwPillText;
+
+  const statusByKey = new Map(bundledStatus.map((s) => [s.key, s]));
+  const cutoutItems = MODEL_CATALOG.filter((m) => m.group === "cutout");
+  welcomeModelGrid.innerHTML = "";
+
+  for (const item of cutoutItems) {
+    const s = statusByKey.get(item.key);
+    const installed = s ? s.installed : item.key === "fast";
+    const selected = welcomeSelectedModel === item.key;
+
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = selected ? "welcome-model-tile selected" : "welcome-model-tile";
+    tile.setAttribute("role", "radio");
+    tile.setAttribute("aria-checked", selected ? "true" : "false");
+
+    const head = document.createElement("div");
+    head.className = "welcome-model-tile-head";
+    const title = document.createElement("span");
+    title.className = "welcome-model-tile-title";
+    title.textContent = item.shortTitle;
+    const size = document.createElement("span");
+    size.className = "model-dl-size";
+    size.textContent = item.sizeLabel;
+    head.append(title, size);
+
+    const sub = document.createElement("span");
+    sub.className = "welcome-model-tile-sub";
+    sub.textContent = item.sublabel;
+
+    const meta = document.createElement("div");
+    meta.className = "welcome-model-tile-meta";
+    if (item.key === rec.key) {
+      const recPill = document.createElement("span");
+      recPill.className = "model-pill recommended";
+      recPill.textContent = "Recommended";
+      meta.appendChild(recPill);
+    }
+    if (!installed) {
+      const needPill = document.createElement("span");
+      needPill.className = "model-pill bundled";
+      needPill.textContent = "Download";
+      meta.appendChild(needPill);
+    }
+
+    tile.append(head, sub, meta);
+    tile.addEventListener("click", () => {
+      welcomeSelectedModel = item.key;
+      renderWelcomeModelState();
+    });
+    welcomeModelGrid.appendChild(tile);
+  }
+
+  const selStatus = statusByKey.get(welcomeSelectedModel);
+  const selItem = cutoutItems.find((m) => m.key === welcomeSelectedModel);
+  const isDownloadingThis = downloadingKey === welcomeSelectedModel;
+  const needsDownload = selStatus ? !selStatus.installed : false;
+
+  if (isDownloadingThis) {
+    welcomeModelDlRow.classList.remove("hidden");
+    const p = downloadProgress;
+    welcomeModelDlText.textContent =
+      !p || p.phase === "starting"
+        ? `Downloading ${selItem?.shortTitle ?? welcomeSelectedModel}\u2026`
+        : p.phase === "verifying"
+          ? "Verifying SHA-256\u2026"
+          : `Downloading ${selItem?.shortTitle ?? welcomeSelectedModel}: ${megabytes(p.downloaded)} / ${megabytes(p.total)} MB`;
+    welcomeModelDlBtn.textContent = "Cancel";
+    welcomeModelDlBtn.disabled = false;
+  } else if (needsDownload) {
+    welcomeModelDlRow.classList.remove("hidden");
+    welcomeModelDlText.textContent = `${selItem?.fullLabel ?? welcomeSelectedModel} (${selItem?.sizeLabel ?? ""}) isn't downloaded yet.`;
+    welcomeModelDlBtn.textContent = "Download now";
+    welcomeModelDlBtn.disabled = downloadingKey !== null;
+  } else {
+    welcomeModelDlRow.classList.add("hidden");
+  }
+}
+
+function renderWelcomePhotoCraft() {
+  const connected = pcStatus.state === "connected";
+  const hasExe = !!(pcStatus.exePath || pcConfig.exePath);
+  const p = pcStatus.plugins ?? DEFAULT_PLUGIN_STATUS;
+  const missing = p.missingPlugins ?? [];
+
+  welcomePcBadge.classList.remove("not_installed", "update_available", "installed");
+
+  if (p.state === "installed" && (connected || hasExe)) {
+    welcomePcBadge.classList.add("installed");
+    welcomePcBadge.textContent = connected ? "Connected \u00b7 Plug-ins ready" : "Plug-ins installed";
+    welcomePcActionBtn.classList.add("hidden");
+    welcomePcStatus.textContent = pcStatus.exePath
+      ? `Detected ${fileNameOf(pcStatus.exePath)}. All ${p.totalCount} menu plug-ins are installed.`
+      : `All ${p.totalCount} PhotoCraft menu plug-ins are installed.`;
+  } else if (connected || hasExe) {
+    welcomePcBadge.classList.add(p.state === "update_available" ? "update_available" : "not_installed");
+    welcomePcBadge.textContent = p.state === "update_available" && missing.length === 0 ? "Update available" : "Plug-ins missing";
+    welcomePcActionBtn.classList.remove("hidden");
+    welcomePcActionBtn.textContent = p.state === "update_available" && missing.length === 0 ? "Update Plug-ins" : "Install Plug-ins";
+    welcomePcActionBtn.disabled = pcBusy;
+    const exeLabel = pcStatus.exePath || pcConfig.exePath ? fileNameOf((pcStatus.exePath || pcConfig.exePath)!) : "PhotoCraft";
+    welcomePcStatus.textContent =
+      missing.length > 0
+        ? `Found ${exeLabel}. Missing: ${missing.join(", ")}.`
+        : `Found ${exeLabel}. Install the menu plug-ins to remove backgrounds directly from Filter \u203a Plug-ins.`;
+  } else {
+    welcomePcBadge.classList.add("not_installed");
+    welcomePcBadge.textContent = "Not detected";
+    welcomePcActionBtn.classList.add("hidden");
+    welcomePcStatus.textContent = "Skip this if you plan to use PhotoCraft Cutout as a standalone app.";
+  }
+}
+
+function syncWelcomeThemeButtons() {
+  const choice = loadStoredTheme();
+  for (const btn of welcomeThemeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", !activeTheme && btn.dataset.welcomeTheme === choice);
+  }
+}
+
+function openWelcomeModal(useCurrentModel = false) {
+  const rec = getHardwareRecommendation();
+  welcomeSelectedModel = useCurrentModel && currentModelKey ? currentModelKey : rec.key;
+  welcomeMinimizeToTray = pcConfig.minimizeToTray;
+  syncTrayToggles(welcomeMinimizeToTray);
+  syncWelcomeThemeButtons();
+  renderWelcomeModelState();
+  renderWelcomePhotoCraft();
+  welcomeOverlay.classList.remove("hidden");
+}
+
+async function dismissWelcomeModal(applyChoices: boolean) {
+  welcomeOverlay.classList.add("hidden");
+  if (applyChoices) {
+    // Apply chosen default model if it's available locally.
+    if (modelOptions.some((m) => m.key === welcomeSelectedModel)) {
+      currentModelKey = welcomeSelectedModel;
+      modelSelect.value = welcomeSelectedModel;
+      batchModelSelect.value = welcomeSelectedModel;
+      window.localStorage.setItem(MODEL_STORAGE_KEY, welcomeSelectedModel);
+    }
+    await savePhotoCraftConfigPatch({
+      minimizeToTray: welcomeMinimizeToTray,
+      onboardingCompleted: true,
+    });
+  } else {
+    await savePhotoCraftConfigPatch({ onboardingCompleted: true });
+  }
+}
+
+welcomeCloseBtn.addEventListener("click", () => void dismissWelcomeModal(false));
+welcomeSkipBtn.addEventListener("click", () => void dismissWelcomeModal(false));
+welcomeDoneBtn.addEventListener("click", () => void dismissWelcomeModal(true));
+welcomeOverlay.addEventListener("click", (e) => {
+  if (e.target === welcomeOverlay) void dismissWelcomeModal(false);
+});
+welcomePcChooseBtn.addEventListener("click", () => void choosePhotoCraftExe());
+welcomePcActionBtn.addEventListener("click", () => void installPhotoCraftPlugins(null));
+welcomeModelDlBtn.addEventListener("click", () => {
+  if (downloadingKey === welcomeSelectedModel) {
+    void invoke("cancel_model_download");
+  } else if (!downloadingKey) {
+    void startModelDownload(welcomeSelectedModel);
+  }
+});
+welcomeTrayToggle.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
+  const mode = btn?.dataset.welcomeTray;
+  if (mode !== "exit" && mode !== "tray") return;
+  welcomeMinimizeToTray = mode === "tray";
+  syncTrayToggles(welcomeMinimizeToTray);
+});
+welcomeThemeToggle.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
+  const choice = btn?.dataset.welcomeTheme as ThemeChoice | undefined;
+  if (choice !== "dark" && choice !== "light" && choice !== "system") return;
+  applyTheme(choice);
+  window.localStorage.setItem(THEME_STORAGE_KEY, choice);
+  if (activeTheme) leaveCustomTheme();
+  syncWelcomeThemeButtons();
+});
+reopenWelcomeBtn.addEventListener("click", () => {
+  settingsOverlay.classList.add("hidden");
+  openWelcomeModal(true);
+});
+
 pcStatusPill.addEventListener("click", () => {
   openSettingsModal("photocraft");
+});
+
+pcUnlinkBtn.addEventListener("click", () => {
+  clearPhotoCraftLayerContext();
+  syncPhotoCraftEditContext();
+  syncPhotoCraftApplyButtons(!!currentResultPath);
+  showToast("Unlinked from PhotoCraft \u2014 editing as standalone image.");
 });
 
 pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
@@ -5084,8 +5359,13 @@ pcInstallPluginsDirBtn.addEventListener("click", async () => {
   }
 });
 
-pcTrayCheck.addEventListener("change", () => {
-  void savePhotoCraftConfigPatch({ minimizeToTray: pcTrayCheck.checked });
+pcTrayToggle.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
+  const mode = btn?.dataset.pcTray;
+  if (mode !== "exit" && mode !== "tray") return;
+  const minimizeToTray = mode === "tray";
+  syncTrayToggles(minimizeToTray);
+  void savePhotoCraftConfigPatch({ minimizeToTray });
 });
 pcHideSourceCheck.addEventListener("change", () => {
   void savePhotoCraftConfigPatch({ hideSourceOnCutout: pcHideSourceCheck.checked });
@@ -5137,25 +5417,30 @@ getVersion()
     appVersion.classList.remove("hidden");
   })
   .catch((err) => console.warn("couldn't read app version:", err));
-// Tell the backend the memory settings first, so the model list knows whether
-// low-memory mode is on.
-invoke("set_memory_options", { lowmem: lowMemMode, resolution: resMode })
-  .catch((err) => console.warn("set_memory_options failed:", err))
-  .then(() => initModelPicker());
+
 void refreshCustomModels();
 renderPresetSelect();
-void refreshModelDownloads(false);
 
-// Tell the backend whether GPU acceleration is allowed before the first cutout.
-invoke("set_gpu_mode", { mode: gpuMode })
-  .then(() => refreshGpuStatus())
-  .catch((err) => console.warn("set_gpu_mode failed:", err));
+// Initialize hardware info, models, and PhotoCraft status, then open Welcome once on first launch.
+void Promise.allSettled([
+  invoke("set_memory_options", { lowmem: lowMemMode, resolution: resMode })
+    .catch((err) => console.warn("set_memory_options failed:", err))
+    .then(() => refreshMemoryStatus())
+    .then(() => initModelPicker()),
+  invoke("set_gpu_mode", { mode: gpuMode })
+    .then(() => refreshGpuStatus())
+    .catch((err) => console.warn("set_gpu_mode failed:", err)),
+  refreshModelDownloads(false),
+  invoke<PhotoCraftConfig>("photocraft_get_config")
+    .then((cfg) => renderPhotoCraftConfig(cfg))
+    .catch((err) => console.warn("photocraft_get_config failed:", err)),
+  invoke<PhotoCraftStatus>("photocraft_status")
+    .then((status) => renderPhotoCraftStatus(status))
+    .catch((err) => console.warn("photocraft_status failed:", err)),
+]).then(() => {
+  if (!pcConfig.onboardingCompleted) {
+    openWelcomeModal(false);
+  }
+});
 
-invoke<PhotoCraftConfig>("photocraft_get_config")
-  .then((cfg) => renderPhotoCraftConfig(cfg))
-  .catch((err) => console.warn("photocraft_get_config failed:", err));
-
-invoke<PhotoCraftStatus>("photocraft_status")
-  .then((status) => renderPhotoCraftStatus(status))
-  .catch((err) => console.warn("photocraft_status failed:", err));
 
