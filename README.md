@@ -2,7 +2,7 @@
 
 A portable, offline AI background remover and companion plug-in for [PhotoCraft](https://github.com/storytold/photocraft), forked from [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app) (MIT).
 
-Process images locally with built-in AI models or your own `.onnx` models on Windows, macOS (Apple Silicon), and Linux — with no installer, no account, no cloud uploads, and no resolution limits.
+Process images locally with built-in AI models or your own `.onnx` models on Windows, macOS (Apple Silicon), and Linux — with no installer, no account, no cloud uploads, and no resolution limits. **PhotoCraft is optional:** you can use PhotoCraft Cutout independently as a standalone desktop app if you simply want the new features (such as **Refine Cutout** and portable directory-local storage).
 
 > [!IMPORTANT]
 > The PhotoCraft `.wasm` menu plug-ins (`cutout-mask.wasm`, `cutout-layer.wasm`, `cutout-editor.wasm`) **require this build of PhotoCraft Cutout** ([`Avelgene/photocraft-cutout`](https://github.com/Avelgene/photocraft-cutout)) running in the background or system tray. They do not work standalone or with upstream Cutout.
@@ -40,7 +40,9 @@ All application data — settings, downloaded models, imported `.onnx` models, t
 
 ---
 
-## PhotoCraft Setup
+## PhotoCraft Setup (Optional)
+
+*PhotoCraft is not required. Skip this section if you only want to use PhotoCraft Cutout as a standalone desktop app.*
 
 1. **Locate `photocraft.exe`:** Open **PhotoCraft Cutout**, select the **PhotoCraft** status pill (or open **Settings › PhotoCraft**), click **Choose `photocraft.exe`…**, and select your PhotoCraft executable. Standard install paths are auto-detected.
 2. **Launch PhotoCraft:** Click **Launch PhotoCraft**. PhotoCraft Cutout starts `photocraft.exe` with its local control bridge enabled and connects automatically.
