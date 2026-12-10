@@ -77,13 +77,10 @@ Imported models are copied into PhotoCraft Cutout's local data folder and appear
    - **Lite installer:** `PhotoCraft-Cutout_x.y.z_x64-lite-setup.exe` — small download bundling `Fast`; download `Balanced`, `Best`, `Best+`, or the Object Eraser anytime under **Settings › Models** (SHA-256 verified).
 2. Or download a **portable ZIP** (`PhotoCraft-Cutout_x.y.z_x64_portable.zip` or `portable-lite.zip`), unzip anywhere, and run `PhotoCraft-Cutout.exe`. *(Requires Microsoft WebView2, preinstalled on Windows 11 and most Windows 10 PCs.)*
 
-> **Windows SmartScreen:** Because this open-source app is not code-signed with a paid certificate, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway** on first launch.
+> **Note (unsigned builds):** Release binaries are not code-signed, so Windows SmartScreen may display a *"Windows protected your PC"* warning on first launch. You can also build from source below if your security policy requires locally built binaries.
 
 ### macOS (Apple Silicon)
-Download the `.dmg` from Releases, open it, and drag **PhotoCraft Cutout** to **Applications**. *(Intel Macs are not supported by the prebuilt ONNX Runtime binary.)* If macOS blocks the unsigned app on first launch, allow it under **System Settings › Privacy & Security → Open Anyway**, or run:
-```bash
-xattr -cr "/Applications/PhotoCraft Cutout.app"
-```
+Download the `.dmg` from Releases, open it, and drag **PhotoCraft Cutout** to **Applications**. *(Intel Macs are not supported by the prebuilt ONNX Runtime binary. Because macOS builds are not Apple-notarized, Gatekeeper may display a security warning on launch.)*
 
 ### Linux (`x86_64`)
 - **Debian / Ubuntu (24.04+):** `sudo apt install ./PhotoCraft-Cutout_x.y.z_amd64.deb`
