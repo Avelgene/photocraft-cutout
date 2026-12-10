@@ -12,8 +12,7 @@ Runs **BiRefNet Full (`Best+`)**, **BiRefNet Lite (`Best`)**, **IS-Net (`Balance
 
 Built on [gserect-gif/cutout-app](https://github.com/gserect-gif/cutout-app), **PhotoCraft Cutout** adds:
 
-- **Direct PhotoCraft Integration:** Connects to PhotoCraft and registers **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** under **Filter › Plug-ins**, with automatic status detection and 1-click install, update, or reinstall.
-- **Custom `.onnx` Models:** Import your own BiRefNet-, IS-Net-, or U²-Net-style `.onnx` models and use them everywhere, including directly from PhotoCraft's menu plug-ins.
+- **Direct PhotoCraft Integration:** Connects to PhotoCraft and registers **Cutout: Mask**, **Cutout: Cutout Layer**, and **Cutout: Open in Editor** under **Filter › Plug-ins** — using whichever built-in or custom `.onnx` model is active — with automatic status detection and 1-click install, update, or reinstall.
 - **Refine Cutout (AI Re-evaluate + Ghost Brush):** Highlight missed regions directly on the **Original** image (**Keep (AI)** / **Drop (AI)**) and click **Re-evaluate** using **Local AI** (default) or optional **AI Matte (ViTMatte)**, plus a toggleable **Ghost** original overlay behind manual brushes so you never paint blind.
 - **System Tray & Tabbed Settings:** Minimizes to the tray so PhotoCraft plug-ins stay ready in one click, paired with a clean 4-tab Settings window (**PhotoCraft**, **Models**, **Performance**, **Appearance**).
 
