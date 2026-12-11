@@ -507,9 +507,11 @@
           <div class="canvas-pane" id="resultPane">
             <div class="pane-head">
               <span class="pane-label">Result</span>
+              <span class="pane-mode-pill hidden" id="resultModePill"></span>
             </div>
             <div class="pane-frame checkerboard zoomable" id="resultFrame">
               <img id="resultImg" alt="Background removed result" class="hidden" draggable="false" />
+              <canvas id="refineDropCanvas" class="touchup-canvas hidden"></canvas>
               <img id="compareImg" class="compare-img hidden" alt="Original image, for comparing" draggable="false" />
               <input type="range" id="compareSlider" class="edge-slider compare-slider hidden" min="0" max="100" value="50" aria-label="Compare the original and the cutout" />
               <div id="resultPlaceholder" class="result-placeholder">
@@ -523,16 +525,12 @@
           </div>
         </div>
 
-        <!-- Refine Cutout dock: Keep/Drop on Original -> Re-evaluate as single primary CTA -->
+        <!-- Refine Cutout dock: Left (Original) paints Keep, Right (Result) paints Drop -> Re-evaluate -->
         <div id="touchupBar" class="touchup-bar refine-bar hidden">
           <div class="refine-zone refine-zone-paint">
-            <div class="theme-toggle" id="brushModeToggle" title="Paint Keep (green) or Drop (red) directly on Original">
-              <button class="theme-option active" data-brush="keep" title="Highlight missed subject areas on Original (E to swap)">
-                <span class="mode-dot mode-dot-keep"></span>Keep
-              </button>
-              <button class="theme-option" data-brush="drop" title="Highlight leftover background on Original (E to swap)">
-                <span class="mode-dot mode-dot-drop"></span>Drop
-              </button>
+            <div class="refine-legend" title="Paint on Original (left) to Keep missed areas, or on Result (right) to Drop leftover background. Overlapping strokes use the most recent one.">
+              <span class="refine-legend-chip chip-keep"><span class="mode-dot mode-dot-keep"></span>Original: Keep</span>
+              <span class="refine-legend-chip chip-drop"><span class="mode-dot mode-dot-drop"></span>Result: Drop</span>
             </div>
             <label class="touchup-size" title="Brush size ([ and ] keys)">
               <span>Size</span>

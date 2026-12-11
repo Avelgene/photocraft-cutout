@@ -922,7 +922,6 @@ const touchupBtn = document.getElementById("touchupBtn") as HTMLButtonElement;
 const copyBtn = document.getElementById("copyBtn") as HTMLButtonElement;
 const dragBtn = document.getElementById("dragBtn") as HTMLButtonElement;
 const touchupBar = document.getElementById("touchupBar") as HTMLElement;
-const brushModeToggle = document.getElementById("brushModeToggle") as HTMLElement;
 const brushSize = document.getElementById("brushSize") as HTMLInputElement;
 const brushSizeVal = document.getElementById("brushSizeVal") as HTMLElement;
 const touchupUndoBtn = document.getElementById("touchupUndoBtn") as HTMLButtonElement;
@@ -930,10 +929,12 @@ const touchupRedoBtn = document.getElementById("touchupRedoBtn") as HTMLButtonEl
 const touchupCloseBtn = document.getElementById("touchupCloseBtn") as HTMLButtonElement;
 const refineNextFlaggedBtn = document.getElementById("refineNextFlaggedBtn") as HTMLButtonElement;
 const refineCanvas = document.getElementById("refineCanvas") as HTMLCanvasElement;
+const refineDropCanvas = document.getElementById("refineDropCanvas") as HTMLCanvasElement;
 const refineEngineToggle = document.getElementById("refineEngineToggle") as HTMLElement;
 const refineClearBtn = document.getElementById("refineClearBtn") as HTMLButtonElement;
 const refineApplyBtn = document.getElementById("refineApplyBtn") as HTMLButtonElement;
 const originalModePill = document.getElementById("originalModePill") as HTMLElement;
+const resultModePill = document.getElementById("resultModePill") as HTMLElement;
 const vitmatteNotice = document.getElementById("vitmatteNotice") as HTMLElement;
 const vitmatteDownloadBtn = document.getElementById("vitmatteDownloadBtn") as HTMLButtonElement;
 const vitmatteDismissBtn = document.getElementById("vitmatteDismissBtn") as HTMLButtonElement;
@@ -1995,18 +1996,11 @@ interface OverlayStroke {
   points: [number, number][];
 }
 
-type RefineToolMode = "keep" | "drop";
 type RefineEngine = "local" | "vitmatte";
 
 interface RefineStroke {
   radius: number;
   keep: boolean;
-  points: [number, number][];
-}
-
-interface RefineOverlayStroke {
-  keep: boolean;
-  width: number;
   points: [number, number][];
 }
 
@@ -2022,9 +2016,10 @@ let touchupHistory: string[] = []; // result files, oldest first; the last one i
 let touchupRedo: string[] = []; // results that were undone, newest last, so Redo can bring them back
 let refineEngine: RefineEngine = "local";
 let refineStrokes: RefineStroke[] = [];
-let refineOverlayStrokes: RefineOverlayStroke[] = [];
 let activeRefineStroke: RefineStroke | null = null;
-let activeRefineOverlay: RefineOverlayStroke | null = null;
+// Offscreen buffer where strokes are painted 100% opaque in chronological order so newer opposing
+// strokes cleanly overwrite older ones without alpha muddying, then blitted onto both panes.
+const refineCompositeCanvas = document.createElement("canvas");
 
 /** Enables or disables everything that needs a finished result. Disabling also closes Refine Cutout if active. */
 function setResultActionsEnabled(enabled: boolean) {
@@ -2054,19 +2049,9 @@ function showResultFile(path: string): Promise<void> {
       resultImg.onerror = null;
       resolve();
     };
-    resultImg.src = `${convertFileSrc(path)}?t=${Date.now()}`;
+    const src = convertFileSrc(path);
+    resultImg.src = src.startsWith("data:") ? src : `${src}?t=${Date.now()}`;
   });
-}
-
-function currentBrushMode(): RefineToolMode {
-  const mode = brushModeToggle.querySelector(".theme-option.active")?.getAttribute("data-brush");
-  return mode === "drop" ? "drop" : "keep";
-}
-
-function setBrushMode(mode: RefineToolMode) {
-  for (const btn of brushModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    btn.classList.toggle("active", btn.dataset.brush === mode);
-  }
 }
 
 function setRefineEngineUi(engine: RefineEngine) {
@@ -2091,46 +2076,86 @@ function updateUndoButton() {
   refineClearBtn.disabled = touchupBusy || !hasHighlights;
 }
 
-/** Lays the AI-highlight overlay canvas exactly over Original. Zoom and pan are CSS transforms applied to both. */
+function fitCanvasToImage(canvas: HTMLCanvasElement, img: HTMLImageElement) {
+  canvas.style.left = `${img.offsetLeft}px`;
+  canvas.style.top = `${img.offsetTop}px`;
+  canvas.style.width = `${img.offsetWidth}px`;
+  canvas.style.height = `${img.offsetHeight}px`;
+  canvas.width = Math.max(1, img.offsetWidth);
+  canvas.height = Math.max(1, img.offsetHeight);
+}
+
+/** Lays the Keep and Drop overlay canvases exactly over Original and Result. Zoom and pan are CSS transforms applied to all of them. */
 function positionTouchupCanvas() {
-  refineCanvas.style.left = `${originalImg.offsetLeft}px`;
-  refineCanvas.style.top = `${originalImg.offsetTop}px`;
-  refineCanvas.style.width = `${originalImg.offsetWidth}px`;
-  refineCanvas.style.height = `${originalImg.offsetHeight}px`;
-  refineCanvas.width = Math.max(1, originalImg.offsetWidth);
-  refineCanvas.height = Math.max(1, originalImg.offsetHeight);
+  fitCanvasToImage(refineCanvas, originalImg);
+  fitCanvasToImage(refineDropCanvas, resultImg);
   redrawRefineOverlay();
 }
 
 function redrawRefineOverlay() {
-  const ctx = refineCanvas.getContext("2d");
-  if (!ctx) return;
-  ctx.clearRect(0, 0, refineCanvas.width, refineCanvas.height);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  for (const stroke of refineOverlayStrokes) {
-    const color = stroke.keep ? "rgba(52, 199, 89, 0.50)" : "rgba(255, 59, 48, 0.50)";
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = stroke.width;
+  const keepCtx = refineCanvas.getContext("2d");
+  const dropCtx = refineDropCanvas.getContext("2d");
+  if (keepCtx) keepCtx.clearRect(0, 0, refineCanvas.width, refineCanvas.height);
+  if (dropCtx) dropCtx.clearRect(0, 0, refineDropCanvas.width, refineDropCanvas.height);
+
+  const strokes = activeRefineStroke ? [...refineStrokes, activeRefineStroke] : refineStrokes;
+  if (strokes.length === 0) return;
+
+  const compW = Math.max(1, refineCanvas.width, refineDropCanvas.width);
+  const compH = Math.max(1, refineCanvas.height, refineDropCanvas.height);
+  if (refineCompositeCanvas.width !== compW || refineCompositeCanvas.height !== compH) {
+    refineCompositeCanvas.width = compW;
+    refineCompositeCanvas.height = compH;
+  }
+  const compCtx = refineCompositeCanvas.getContext("2d");
+  if (!compCtx) return;
+
+  const imgW = currentImageWidth || originalImg.naturalWidth || 1;
+  const imgH = currentImageHeight || originalImg.naturalHeight || 1;
+  const sx = compW / imgW;
+  const sy = compH / imgH;
+  const radiusScale = (sx + sy) / 2;
+
+  compCtx.clearRect(0, 0, compW, compH);
+  compCtx.lineCap = "round";
+  compCtx.lineJoin = "round";
+
+  for (const stroke of strokes) {
+    if (stroke.points.length === 0) continue;
+    const color = stroke.keep ? "#34c759" : "#ff3b30";
+    const width = Math.max(1, stroke.radius * 2 * radiusScale);
+    compCtx.strokeStyle = color;
+    compCtx.fillStyle = color;
+    compCtx.lineWidth = width;
     if (stroke.points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.width / 2, 0, Math.PI * 2);
-      ctx.fill();
+      compCtx.beginPath();
+      compCtx.arc(stroke.points[0][0] * sx, stroke.points[0][1] * sy, width / 2, 0, Math.PI * 2);
+      compCtx.fill();
     } else {
-      ctx.beginPath();
-      ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-      for (const p of stroke.points.slice(1)) ctx.lineTo(p[0], p[1]);
-      ctx.stroke();
+      compCtx.beginPath();
+      compCtx.moveTo(stroke.points[0][0] * sx, stroke.points[0][1] * sy);
+      for (let i = 1; i < stroke.points.length; i++) {
+        compCtx.lineTo(stroke.points[i][0] * sx, stroke.points[i][1] * sy);
+      }
+      compCtx.stroke();
     }
+  }
+
+  for (const [ctx, canvas] of [
+    [keepCtx, refineCanvas],
+    [dropCtx, refineDropCanvas],
+  ] as const) {
+    if (!ctx) continue;
+    ctx.save();
+    ctx.globalAlpha = 0.48;
+    ctx.drawImage(refineCompositeCanvas, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
   }
 }
 
 function clearRefineHighlights() {
   refineStrokes = [];
-  refineOverlayStrokes = [];
   activeRefineStroke = null;
-  activeRefineOverlay = null;
   redrawRefineOverlay();
   updateUndoButton();
 }
@@ -2143,17 +2168,21 @@ async function startTouchup() {
   touchupHistory = [currentResultPath];
   touchupRedo = [];
   refineStrokes = [];
-  refineOverlayStrokes = [];
   activeRefineStroke = null;
-  activeRefineOverlay = null;
 
   closeExportModal();
   workspace.classList.add("refining");
-  originalFrame.classList.add("paint-active");
-  originalModePill.textContent = "Highlight Keep / Drop here";
+  originalFrame.classList.add("paint-keep");
+  resultFrame.classList.add("paint-drop");
+  originalModePill.textContent = "Paint to Keep";
+  originalModePill.classList.add("mode-keep");
   originalModePill.classList.remove("hidden");
+  resultModePill.textContent = "Paint to Drop";
+  resultModePill.classList.add("mode-drop");
+  resultModePill.classList.remove("hidden");
   touchupBar.classList.remove("hidden");
   refineCanvas.classList.remove("hidden");
+  refineDropCanvas.classList.remove("hidden");
   refineNextFlaggedBtn.classList.toggle("hidden", !batchTouchup);
   vitmatteNotice.classList.add("hidden");
   touchupBtn.classList.add("active-tool");
@@ -2163,7 +2192,7 @@ async function startTouchup() {
   positionTouchupCanvas();
   updateBrushCursorSize();
   updateUndoButton();
-  setStatus("Highlight missed areas on Original (green = Keep, red = Drop), then press Re-evaluate.");
+  setStatus("Original = Keep \u00b7 Result = Drop");
 }
 
 /** Leaves Refine Cutout mode right away and clears un-evaluated highlights. */
@@ -2171,17 +2200,21 @@ function endTouchup() {
   touchupActive = false;
   touchupRedo = [];
   refineStrokes = [];
-  refineOverlayStrokes = [];
   activeRefineStroke = null;
-  activeRefineOverlay = null;
   workspace.classList.remove("refining");
-  originalFrame.classList.remove("paint-active");
+  originalFrame.classList.remove("paint-keep");
+  resultFrame.classList.remove("paint-drop");
+  originalModePill.classList.remove("mode-keep");
   originalModePill.classList.add("hidden");
+  resultModePill.classList.remove("mode-drop");
+  resultModePill.classList.add("hidden");
   touchupBar.classList.add("hidden");
   refineNextFlaggedBtn.classList.add("hidden");
   vitmatteNotice.classList.add("hidden");
   refineCanvas.classList.add("hidden");
+  refineDropCanvas.classList.add("hidden");
   brushCursor.classList.add("hidden");
+  brushCursor.classList.remove("cursor-keep", "cursor-drop");
   touchupBtn.classList.remove("active-tool");
   redrawRefineOverlay();
 }
@@ -2237,6 +2270,7 @@ async function runRefineReevaluate() {
     touchupRedo = [];
     currentResultPath = res.resultPath;
     await showResultFile(res.resultPath);
+    positionTouchupCanvas();
     clearRefineHighlights();
     const secs = (res.elapsedMs / 1000).toFixed(1);
     setStatus(`Re-evaluated with ${engineLabel} (${secs}s). Highlight more areas or press Esc when finished.`, "success");
@@ -2250,67 +2284,66 @@ async function runRefineReevaluate() {
   }
 }
 
-// Painting on Original pane (Keep / Drop AI highlights)
-refineCanvas.addEventListener("pointerdown", (e) => {
-  if (!touchupActive || touchupBusy || e.button !== 0) return;
-  refineCanvas.setPointerCapture(e.pointerId);
-
-  const rect = refineCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
-  const diameter = Number(brushSize.value);
-  const keep = currentBrushMode() === "keep";
-  const imgW = currentImageWidth || originalImg.naturalWidth || 1;
-  const imgH = currentImageHeight || originalImg.naturalHeight || 1;
-  const radius = (diameter / 2 / zoom) * (imgW / Math.max(1, originalImg.offsetWidth));
-
-  activeRefineStroke = { keep, radius, points: [[fx * imgW, fy * imgH]] };
-  activeRefineOverlay = { keep, width: diameter / zoom, points: [[fx * refineCanvas.width, fy * refineCanvas.height]] };
-  refineOverlayStrokes.push(activeRefineOverlay);
-  redrawRefineOverlay();
-  updateUndoButton();
-});
-
-refineCanvas.addEventListener("pointermove", (e) => {
-  brushCursor.classList.remove("hidden");
-  brushCursor.style.left = `${e.clientX}px`;
-  brushCursor.style.top = `${e.clientY}px`;
-
-  if (!activeRefineStroke || !activeRefineOverlay || !refineCanvas.hasPointerCapture(e.pointerId)) return;
-  const rect = refineCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
-
-  const cx = fx * refineCanvas.width;
-  const cy = fy * refineCanvas.height;
-  const last = activeRefineOverlay.points[activeRefineOverlay.points.length - 1];
-  if (Math.hypot(cx - last[0], cy - last[1]) < 0.5) return;
-
-  const imgW = currentImageWidth || originalImg.naturalWidth || 1;
-  const imgH = currentImageHeight || originalImg.naturalHeight || 1;
-  activeRefineStroke.points.push([fx * imgW, fy * imgH]);
-  activeRefineOverlay.points.push([cx, cy]);
-  redrawRefineOverlay();
-});
-
 function endRefineStroke() {
   if (!activeRefineStroke) return;
   refineStrokes.push(activeRefineStroke);
   activeRefineStroke = null;
-  activeRefineOverlay = null;
+  redrawRefineOverlay();
   updateUndoButton();
 }
 
-refineCanvas.addEventListener("pointerup", endRefineStroke);
-refineCanvas.addEventListener("pointercancel", endRefineStroke);
-refineCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
+function attachRefineCanvasListeners(canvas: HTMLCanvasElement, imgEl: HTMLImageElement, keep: boolean) {
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!touchupActive || touchupBusy || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
 
-brushModeToggle.addEventListener("click", (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
-  if (!btn) return;
-  const mode = btn.dataset.brush as RefineToolMode | undefined;
-  if (mode === "keep" || mode === "drop") setBrushMode(mode);
-});
+    const rect = canvas.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const fy = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const diameter = Number(brushSize.value);
+    const imgW = currentImageWidth || originalImg.naturalWidth || 1;
+    const imgH = currentImageHeight || originalImg.naturalHeight || 1;
+    const radius = (diameter / 2 / zoom) * (imgW / Math.max(1, imgEl.offsetWidth));
+
+    activeRefineStroke = { keep, radius, points: [[fx * imgW, fy * imgH]] };
+    redrawRefineOverlay();
+    updateUndoButton();
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    brushCursor.classList.remove("hidden");
+    brushCursor.classList.toggle("cursor-keep", keep);
+    brushCursor.classList.toggle("cursor-drop", !keep);
+    brushCursor.style.left = `${e.clientX}px`;
+    brushCursor.style.top = `${e.clientY}px`;
+
+    if (!activeRefineStroke || !canvas.hasPointerCapture(e.pointerId)) return;
+    const rect = canvas.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const fy = (e.clientY - rect.top) / Math.max(1, rect.height);
+
+    const imgW = currentImageWidth || originalImg.naturalWidth || 1;
+    const imgH = currentImageHeight || originalImg.naturalHeight || 1;
+    const last = activeRefineStroke.points[activeRefineStroke.points.length - 1];
+    const dx = fx * canvas.width - (last[0] / imgW) * canvas.width;
+    const dy = fy * canvas.height - (last[1] / imgH) * canvas.height;
+    if (Math.hypot(dx, dy) < 0.5) return;
+
+    activeRefineStroke.points.push([fx * imgW, fy * imgH]);
+    redrawRefineOverlay();
+  });
+
+  canvas.addEventListener("pointerup", endRefineStroke);
+  canvas.addEventListener("pointercancel", endRefineStroke);
+  canvas.addEventListener("pointerleave", () => {
+    brushCursor.classList.add("hidden");
+    brushCursor.classList.remove("cursor-keep", "cursor-drop");
+  });
+}
+
+// Left pane (Original) paints Keep; right pane (Result) paints Drop.
+attachRefineCanvasListeners(refineCanvas, originalImg, true);
+attachRefineCanvasListeners(refineDropCanvas, resultImg, false);
 
 refineEngineToggle.addEventListener("click", async (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
@@ -2365,7 +2398,6 @@ async function undoTouchup() {
   // Un-evaluated AI highlights are undone one stroke at a time first.
   if (refineStrokes.length > 0) {
     refineStrokes.pop();
-    refineOverlayStrokes.pop();
     redrawRefineOverlay();
     updateUndoButton();
     return;
@@ -2391,7 +2423,7 @@ async function redoTouchup() {
 touchupUndoBtn.addEventListener("click", () => void undoTouchup());
 touchupRedoBtn.addEventListener("click", () => void redoTouchup());
 
-// Keyboard shortcuts while refining: [ and ] change brush size, E swaps Keep/Drop,
+// Keyboard shortcuts while refining: [ and ] change brush size,
 // Enter runs Re-evaluate, Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes.
 window.addEventListener("keydown", (e) => {
   if (!touchupActive) return;
@@ -2421,8 +2453,6 @@ window.addEventListener("keydown", (e) => {
     const max = Number(brushSize.max);
     brushSize.value = String(Math.max(min, Math.min(max, Number(brushSize.value) + step)));
     updateBrushCursorSize();
-  } else if (key === "e") {
-    setBrushMode(currentBrushMode() === "keep" ? "drop" : "keep");
   }
 });
 
@@ -4534,6 +4564,7 @@ function applyZoom() {
   originalImg.style.transform = t;
   resultImg.style.transform = t;
   refineCanvas.style.transform = t;
+  refineDropCanvas.style.transform = t;
   eraseCanvas.style.transform = t;
   compareImg.style.transform = t;
   zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;

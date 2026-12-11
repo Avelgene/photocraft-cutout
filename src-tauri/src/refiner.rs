@@ -58,41 +58,73 @@ fn stamp_circle(mask: &mut [u8], w: u32, h: u32, cx: f32, cy: f32, r: f32, val: 
     }
 }
 
-/// Rasterizes strokes with optional radius scaling into a `w x h` mask (`255` = painted).
-fn rasterize_strokes(
+const LABEL_NONE: u8 = 0;
+const LABEL_KEEP: u8 = 1;
+const LABEL_DROP: u8 = 2;
+
+/// Rasterizes all strokes chronologically into a single label buffer so the
+/// most recent Keep or Drop stroke overwrites any earlier opposing stroke on
+/// overlapping pixels. Returns mutually exclusive `(keep_mask, drop_mask)` buffers.
+fn rasterize_stroke_masks(
     w: u32,
     h: u32,
     strokes: &[RefineStroke],
-    want_keep: bool,
     radius_scale: f32,
     extra_pad: f32,
-) -> Vec<u8> {
-    let mut mask = vec![0u8; (w as usize) * (h as usize)];
+) -> (Vec<u8>, Vec<u8>) {
+    let n = (w as usize) * (h as usize);
+    let mut labels = vec![LABEL_NONE; n];
     for stroke in strokes {
-        if stroke.keep != want_keep {
-            continue;
-        }
+        let val = if stroke.keep { LABEL_KEEP } else { LABEL_DROP };
         let r = (stroke.radius.max(2.0) * radius_scale + extra_pad).max(1.5);
         let step = (r * 0.35).max(1.0);
         let mut last: Option<[f32; 2]> = None;
         for &p in &stroke.points {
             match last {
-                None => stamp_circle(&mut mask, w, h, p[0], p[1], r, 255),
+                None => stamp_circle(&mut labels, w, h, p[0], p[1], r, val),
                 Some(q) => {
                     let dx = p[0] - q[0];
                     let dy = p[1] - q[1];
                     let dist = (dx * dx + dy * dy).sqrt();
-                    let n = (dist / step).ceil().max(1.0) as u32;
-                    for i in 1..=n {
-                        let t = i as f32 / n as f32;
-                        stamp_circle(&mut mask, w, h, q[0] + dx * t, q[1] + dy * t, r, 255);
+                    let n_steps = (dist / step).ceil().max(1.0) as u32;
+                    for i in 1..=n_steps {
+                        let t = i as f32 / n_steps as f32;
+                        stamp_circle(&mut labels, w, h, q[0] + dx * t, q[1] + dy * t, r, val);
                     }
                 }
             }
             last = Some(p);
         }
     }
-    mask
+    let mut keep_mask = vec![0u8; n];
+    let mut drop_mask = vec![0u8; n];
+    for i in 0..n {
+        if labels[i] == LABEL_KEEP {
+            keep_mask[i] = 255;
+        } else if labels[i] == LABEL_DROP {
+            drop_mask[i] = 255;
+        }
+    }
+    (keep_mask, drop_mask)
+}
+
+/// Ensures resolved core pixels always keep their halo ownership over any
+/// expanded halo from an opposing stroke.
+fn enforce_core_over_halo(
+    keep_core: &[u8],
+    drop_core: &[u8],
+    keep_halo: &mut [u8],
+    drop_halo: &mut [u8],
+) {
+    for i in 0..keep_core.len() {
+        if keep_core[i] > 0 {
+            keep_halo[i] = 255;
+            drop_halo[i] = 0;
+        } else if drop_core[i] > 0 {
+            drop_halo[i] = 255;
+            keep_halo[i] = 0;
+        }
+    }
 }
 
 /// Bounding box `(left, top, right, bottom)` (inclusive) of every stroke in `strokes`.
@@ -379,7 +411,7 @@ pub fn refine_local(
 ) -> Result<(), AppError> {
     let (width, height) = cutout.dimensions();
     let bounds = strokes_bounds(width, height, strokes).ok_or_else(|| {
-        AppError::Io("Highlight an area on the Original image before re-evaluating.".into())
+        AppError::Io("Highlight an area on Original or Result before re-evaluating.".into())
     })?;
     let (cx, cy, cw, ch) = plan_refine_crop(width, height, bounds);
     let (cwu, chu) = (cw as usize, ch as usize);
@@ -404,10 +436,10 @@ pub fn refine_local(
         .fold(8.0f32, f32::max);
     let halo_pad = (max_radius * 0.7).clamp(8.0, 36.0);
 
-    let keep_mask = rasterize_strokes(cw, ch, &local_strokes, true, 1.0, 0.0);
-    let drop_mask = rasterize_strokes(cw, ch, &local_strokes, false, 1.0, 0.0);
-    let keep_halo = rasterize_strokes(cw, ch, &local_strokes, true, 1.45, halo_pad);
-    let drop_halo = rasterize_strokes(cw, ch, &local_strokes, false, 1.45, halo_pad);
+    let (keep_mask, drop_mask) = rasterize_stroke_masks(cw, ch, &local_strokes, 1.0, 0.0);
+    let (mut keep_halo, mut drop_halo) =
+        rasterize_stroke_masks(cw, ch, &local_strokes, 1.45, halo_pad);
+    enforce_core_over_halo(&keep_mask, &drop_mask, &mut keep_halo, &mut drop_halo);
 
     let orig_rgb = original.to_rgb8();
     let crop_rgb = imageops::crop_imm(&orig_rgb, cx, cy, cw, ch).to_image();
@@ -547,7 +579,7 @@ pub fn refine_vitmatte(
 ) -> Result<(), AppError> {
     let (width, height) = cutout.dimensions();
     let bounds = strokes_bounds(width, height, strokes).ok_or_else(|| {
-        AppError::Io("Highlight an area on the Original image before re-evaluating.".into())
+        AppError::Io("Highlight an area on Original or Result before re-evaluating.".into())
     })?;
     let (cx, cy, cw, ch) = plan_refine_crop(width, height, bounds);
     let (cwu, chu) = (cw as usize, ch as usize);
@@ -572,10 +604,10 @@ pub fn refine_vitmatte(
     let halo_pad = (max_radius * 0.75).clamp(10.0, 40.0);
 
     // Inner core of strokes = definite FG/BG; generous halo = Unknown (0.5) for ViTMatte.
-    let keep_core = rasterize_strokes(cw, ch, &local_strokes, true, 0.55, 0.0);
-    let keep_halo = rasterize_strokes(cw, ch, &local_strokes, true, 1.55, halo_pad);
-    let drop_core = rasterize_strokes(cw, ch, &local_strokes, false, 0.55, 0.0);
-    let drop_halo = rasterize_strokes(cw, ch, &local_strokes, false, 1.55, halo_pad);
+    let (keep_core, drop_core) = rasterize_stroke_masks(cw, ch, &local_strokes, 0.55, 0.0);
+    let (mut keep_halo, mut drop_halo) =
+        rasterize_stroke_masks(cw, ch, &local_strokes, 1.55, halo_pad);
+    enforce_core_over_halo(&keep_core, &drop_core, &mut keep_halo, &mut drop_halo);
 
     let mut existing = vec![0.0f32; cwu * chu];
     for y in 0..ch {
@@ -760,5 +792,33 @@ mod tests {
         assert_eq!(cutout.get_pixel(2, 2).0, [10, 20, 30, 255]);
         // Pixel inside Keep influence raises alpha to 255 while preserving original RGB
         assert_eq!(cutout.get_pixel(15, 15).0, [120, 80, 40, 255]);
+    }
+
+    #[test]
+    fn chronological_strokes_overwrite_earlier_opposing_strokes() {
+        let keep_stroke = RefineStroke {
+            radius: 5.0,
+            keep: true,
+            points: vec![[16.0, 16.0]],
+        };
+        let drop_stroke = RefineStroke {
+            radius: 5.0,
+            keep: false,
+            points: vec![[18.0, 16.0]],
+        };
+
+        // Keep then Drop: overlapping center pixel (17, 16) becomes Drop, non-overlapping left (12, 16) stays Keep.
+        let (k1, d1) = rasterize_stroke_masks(32, 32, &[keep_stroke.clone(), drop_stroke.clone()], 1.0, 0.0);
+        assert_eq!(k1[16 * 32 + 17], 0);
+        assert_eq!(d1[16 * 32 + 17], 255);
+        assert_eq!(k1[16 * 32 + 12], 255);
+        assert_eq!(d1[16 * 32 + 12], 0);
+
+        // Drop then Keep: overlapping center pixel (17, 16) becomes Keep, non-overlapping right (22, 16) stays Drop.
+        let (k2, d2) = rasterize_stroke_masks(32, 32, &[drop_stroke, keep_stroke], 1.0, 0.0);
+        assert_eq!(k2[16 * 32 + 17], 255);
+        assert_eq!(d2[16 * 32 + 17], 0);
+        assert_eq!(k2[16 * 32 + 22], 0);
+        assert_eq!(d2[16 * 32 + 22], 255);
     }
 }

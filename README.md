@@ -36,7 +36,7 @@ Settings, downloaded models, custom `.onnx` files, themes, cache, and logs are s
 If background removal misses part of a subject (like an arm or strap) or leaves background behind, Refine Cutout re-evaluates only the area you mark:
 
 1. Click **Refine Cutout** after removing the background.
-2. Select **Keep** (green) for missed foreground or **Drop** (red) for leftover background, then paint on the Original image (`E` swaps Keep/Drop, `[` and `]` change brush size).
+2. Paint on the **Original** image (left, green) to Keep missed foreground, or on the **Result** image (right, red) to Drop leftover background (`[` and `]` change brush size). Overlapping strokes use whichever one you painted most recently.
 3. Click **Re-evaluate** or press `Enter`. Only the marked region is updated and blended back into the full-resolution cutout.
 4. Press `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` / `Cmd+Y` on macOS) to step through highlights and passes, and `Esc` or `✕` to close.
 

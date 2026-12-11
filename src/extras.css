@@ -967,9 +967,70 @@ select:focus-visible {
   display: none !important;
 }
 
+.pane-mode-pill.mode-keep {
+  background: rgba(52, 199, 89, 0.14);
+  color: var(--success);
+  border-color: rgba(52, 199, 89, 0.42);
+}
+
+.pane-mode-pill.mode-drop {
+  background: rgba(255, 107, 107, 0.14);
+  color: var(--danger);
+  border-color: rgba(255, 107, 107, 0.42);
+}
+
 .pane-frame.paint-active {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.pane-frame.paint-keep {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.18);
+}
+
+.pane-frame.paint-drop {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(255, 107, 107, 0.18);
+}
+
+.brush-cursor.cursor-keep {
+  border-color: var(--success);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.brush-cursor.cursor-drop {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.refine-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.refine-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.refine-legend-chip.chip-keep {
+  border-color: rgba(52, 199, 89, 0.35);
+  background: rgba(52, 199, 89, 0.1);
+}
+
+.refine-legend-chip.chip-drop {
+  border-color: rgba(255, 107, 107, 0.35);
+  background: rgba(255, 107, 107, 0.1);
 }
 
 /* ---------- Simplified 3-Zone Refine Cutout Bar ---------- */
