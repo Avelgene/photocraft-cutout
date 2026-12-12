@@ -194,11 +194,9 @@ jobs:
           function New-PortableFolder([string]$tag, [string[]]$models) {
             $dir = Join-Path $out "$tag/PhotoCraft-Cutout"
             New-Item -ItemType Directory -Force -Path (Join-Path $dir "models") | Out-Null
-            New-Item -ItemType Directory -Force -Path (Join-Path $dir "photocraft-plugins") | Out-Null
             Copy-Item $exe (Join-Path $dir "PhotoCraft-Cutout.exe")
             if (Test-Path "src-tauri/DirectML.dll") { Copy-Item "src-tauri/DirectML.dll" $dir }
             foreach ($m in $models) { Copy-Item "models/$m" (Join-Path $dir "models") }
-            Copy-Item "src-tauri/photocraft-plugins/*.wasm" (Join-Path $dir "photocraft-plugins")
             foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
               if (Test-Path $f) { Copy-Item $f $dir }
             }

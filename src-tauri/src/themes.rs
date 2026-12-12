@@ -37,14 +37,16 @@ fn image_extension(name: &str) -> Option<String> {
     IMAGE_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
 }
 
-/// A new, unique file path inside the theme images folder.
+/// A new, unique file path inside the theme images folder (creating the folder lazily on first write).
 fn new_image_path(app: &tauri::AppHandle, ext: &str) -> Result<PathBuf, AppError> {
+    let dir = images_dir(app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let n = IMAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    Ok(images_dir(app)?.join(format!("theme-{millis}-{n}.{ext}")))
+    Ok(dir.join(format!("theme-{millis}-{n}.{ext}")))
 }
 
 /// Copies a picture into Cutout's own folder and returns the new path.

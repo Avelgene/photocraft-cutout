@@ -378,10 +378,16 @@ pub struct Effects {
     pub grow: i32,
     /// Color defringe strength, 0 (off) to 100.
     pub defringe: u8,
-    /// Fit the cutout onto a canvas of exactly this size. Missing or zero
-    /// means keep the original image size.
+    /// Fit the cutout onto a canvas of exactly this size. Legacy field kept for
+    /// backwards compatibility with older saved presets.
     pub canvas_width: Option<u32>,
     pub canvas_height: Option<u32>,
+    /// Proportional output scaling as a percentage (10-400; 100 or None = original size).
+    pub scale_percent: Option<u32>,
+    /// Optional explicit output width/height in pixels. Always scaled proportionally
+    /// without stretching/warping the source aspect ratio.
+    pub target_width: Option<u32>,
+    pub target_height: Option<u32>,
     /// Where the subject sits on the canvas (only used with a canvas size).
     /// Padding: percent of the canvas kept free on each side, 0 to 40;
     /// missing means 6, the original margin.
@@ -422,12 +428,19 @@ impl Effects {
         }
     }
 
+    pub fn has_scaling(&self) -> bool {
+        self.target_width.is_some_and(|w| w > 0)
+            || self.target_height.is_some_and(|h| h > 0)
+            || self.scale_percent.is_some_and(|p| p > 0 && p != 100)
+    }
+
     /// True when nothing here changes the cutout.
     pub fn is_default(&self) -> bool {
         self.edge == 0
             && self.grow == 0
             && self.defringe == 0
             && self.canvas().is_none()
+            && !self.has_scaling()
             && self.shadow == 0
             && !self.auto_crop
             && self.brightness == 0
@@ -828,11 +841,46 @@ pub fn flatten_over_blur(rgba: &RgbaImage, original: &DynamicImage, fx: &Effects
     composite_over(rgba, &make_blur_backdrop(original, fx, w, h))
 }
 
+/// Proportionally resizes `rgba` according to `fx.target_width`, `fx.target_height`,
+/// or `fx.scale_percent` without ever stretching/warping the source aspect ratio.
+fn scale_proportional(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 || !fx.has_scaling() {
+        return rgba;
+    }
+
+    let (nw, nh) = if let Some(tw) = fx.target_width.filter(|&v| v > 0) {
+        let tw = tw.clamp(1, 12_000);
+        let nh = ((h as f64) * (tw as f64) / (w as f64))
+            .round()
+            .clamp(1.0, 12_000.0) as u32;
+        (tw, nh)
+    } else if let Some(th) = fx.target_height.filter(|&v| v > 0) {
+        let th = th.clamp(1, 12_000);
+        let nw = ((w as f64) * (th as f64) / (h as f64))
+            .round()
+            .clamp(1.0, 12_000.0) as u32;
+        (nw, th)
+    } else if let Some(pct) = fx.scale_percent.filter(|&p| p > 0 && p != 100) {
+        let factor = (pct.clamp(10, 400) as f64) / 100.0;
+        let nw = ((w as f64) * factor).round().clamp(1.0, 12_000.0) as u32;
+        let nh = ((h as f64) * factor).round().clamp(1.0, 12_000.0) as u32;
+        (nw, nh)
+    } else {
+        return rgba;
+    };
+
+    if (nw, nh) == (w, h) {
+        return rgba;
+    }
+    image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::CatmullRom)
+}
+
 /// Applies every look-changing setting to a cutout, in the one order used by
 /// previews, exports and copy-to-clipboard so they always agree: flip and
 /// rotate, edge position (shrink/grow), edge softness, color defringe, color
-/// adjust, fitting onto a canvas size, the sticker outline, the drop shadow,
-/// and last the auto-crop.
+/// adjust, legacy canvas size if set, sticker outline, drop shadow, auto-crop,
+/// and proportional output scaling.
 pub fn shape_cutout(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
     let mut rgba = orient_rgba(rgba, fx);
     adjust_edge_position(&mut rgba, fx.grow);
@@ -853,6 +901,9 @@ pub fn shape_cutout(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
     // Cropping comes last so the shadow is kept inside the cropped image.
     if canvas.is_none() && fx.auto_crop {
         rgba = crop_to_subject(rgba);
+    }
+    if canvas.is_none() && fx.has_scaling() {
+        rgba = scale_proportional(rgba, fx);
     }
     rgba
 }
@@ -1072,4 +1123,35 @@ pub fn apply_alpha_mask(base: &DynamicImage, mask: &[f32], width: u32, height: u
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proportional_scaling_preserves_aspect_ratio() {
+        let src = RgbaImage::from_pixel(400, 200, image::Rgba([255, 0, 0, 255]));
+
+        let half = Effects {
+            scale_percent: Some(50),
+            ..Default::default()
+        };
+        let out_half = shape_cutout(src.clone(), &half);
+        assert_eq!(out_half.dimensions(), (200, 100));
+
+        let by_width = Effects {
+            target_width: Some(100),
+            ..Default::default()
+        };
+        let out_w = shape_cutout(src.clone(), &by_width);
+        assert_eq!(out_w.dimensions(), (100, 50));
+
+        let by_height = Effects {
+            target_height: Some(300),
+            ..Default::default()
+        };
+        let out_h = shape_cutout(src, &by_height);
+        assert_eq!(out_h.dimensions(), (600, 300));
+    }
 }

@@ -97,48 +97,49 @@ pub fn data_dir() -> &'static PathBuf {
     })
 }
 
-fn ensure_subdir(parts: &[&str]) -> PathBuf {
+fn subdir(parts: &[&str]) -> PathBuf {
     let mut dir = data_dir().clone();
     for part in parts {
         dir.push(part);
     }
-    let _ = std::fs::create_dir_all(&dir);
     dir
 }
 
-/// Directory for on-demand downloaded built-in/specialty ONNX models.
+/// Directory for on-demand downloaded built-in/specialty ONNX models (created lazily on download).
 pub fn downloaded_models_dir() -> PathBuf {
-    ensure_subdir(&["models"])
+    subdir(&["models"])
 }
 
-/// Directory for user-imported custom `.onnx` models and `models.json`.
+/// Directory for user-imported custom `.onnx` models and `models.json` (created lazily on import).
 pub fn custom_models_dir() -> PathBuf {
-    ensure_subdir(&["custom-models"])
+    subdir(&["custom-models"])
 }
 
-/// Directory for imported custom theme background pictures.
+/// Directory for imported custom theme background pictures (created lazily on import).
 pub fn theme_images_dir() -> PathBuf {
-    ensure_subdir(&["themes", "images"])
+    subdir(&["themes", "images"])
 }
 
-/// Directory for session cutout result PNGs, touch-up snapshots, and pasted images.
+/// Directory for session cutout result PNGs, touch-up snapshots, and pasted images (created lazily on write).
 pub fn results_cache_dir() -> PathBuf {
-    ensure_subdir(&["cache", "results"])
+    subdir(&["cache", "results"])
 }
 
-/// Directory for batch list thumbnail previews.
+/// Directory for batch list thumbnail previews (created lazily on write).
 pub fn thumbs_cache_dir() -> PathBuf {
-    ensure_subdir(&["cache", "thumbs"])
+    subdir(&["cache", "thumbs"])
 }
 
 /// Directory for the WebView user data profile (`localStorage`, presets, themes).
 pub fn webview_dir() -> PathBuf {
-    ensure_subdir(&["webview"])
+    let dir = subdir(&["webview"]);
+    let _ = std::fs::create_dir_all(&dir);
+    dir
 }
 
-/// Fallback folder if no PhotoCraft plug-ins folder exists on disk.
+/// Fallback folder if no PhotoCraft plug-ins folder exists on disk (created lazily on install).
 pub fn plugins_fallback_dir() -> PathBuf {
-    ensure_subdir(&["photocraft-plugins"])
+    subdir(&["photocraft-plugins"])
 }
 
 /// PhotoCraft companion settings file (`data/photocraft.json`).

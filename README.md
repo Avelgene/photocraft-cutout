@@ -11,9 +11,9 @@ On first launch, a guided setup screen recommends a default model for your hardw
 
 - **Guided setup and plug-in install:** Recommends a model based on your GPU and RAM, detects missing PhotoCraft plug-ins, and installs or updates them from inside the app.
 - **PhotoCraft integration (optional):** Adds Mask, Cutout Layer, and Open in Editor actions under PhotoCraft's Filter › Plug-ins menu. Layers sent from PhotoCraft show a linked header so you can apply the result back directly.
-- **Refine Cutout:** Paint Keep or Drop hints on the Original image and re-run AI edge detection on just that area instead of starting over.
+- **Refine Cutout:** Paint Keep or Drop hints across the Original and Result frames and re-run AI edge detection on just that area instead of starting over.
 - **Portable-only layout:** Everything lives in a `data/` folder next to the app. Delete the folder to remove it.
-- **Tabbed Settings and docked Export dialog:** Settings are split into four tabs. The Export dialog uses the same layout and docks over the Original pane so you can see live changes on the Result pane.
+- **Tabbed Settings and docked Export dialog:** Settings are split into four tabs. The Export dialog docks over the Original pane with top-anchored tabs so you can see live changes on the Result pane.
 
 ## Download and run
 
@@ -36,7 +36,7 @@ Settings, downloaded models, custom `.onnx` files, themes, cache, and logs are s
 If background removal misses part of a subject (like an arm or strap) or leaves background behind, Refine Cutout re-evaluates only the area you mark:
 
 1. Click **Refine Cutout** after removing the background.
-2. Paint on the **Original** image (left, green) to Keep missed foreground, or on the **Result** image (right, red) to Drop leftover background (`[` and `]` change brush size). Overlapping strokes use whichever one you painted most recently.
+2. Left-click on the **Original** image (left, green) to Keep missed foreground, or on the **Result** image (right, red) to Drop leftover background. Right-click on either pane to paint the opposite mode, middle-click drag (or `Space` + drag) to pan when zoomed, and use `[` / `]` to change brush size. Overlapping strokes use whichever one you painted most recently.
 3. Click **Re-evaluate** or press `Enter`. Only the marked region is updated and blended back into the full-resolution cutout.
 4. Press `Ctrl+Z` / `Ctrl+Y` (`Cmd+Z` / `Cmd+Y` on macOS) to step through highlights and passes, and `Esc` or `✕` to close.
 
@@ -67,8 +67,8 @@ Closing the window exits the app by default. If you want the menu plug-ins to st
 
 ## Other editor tools
 
-- **Object Eraser (LaMa):** Paint over unwanted objects on the Original image and click **Erase it** to fill them in locally before cutting out or saving.
-- **Export dialog:** Set output format (PNG, JPG, WebP), filename patterns (`{name}`, `{n}`), auto-crop, saved presets, backgrounds (transparent, solid color, gradient, image, or blurred original), edge/color adjustments (softness, shrink/grow, defringe, drop shadow, outline, brightness/contrast/saturation), and canvas size or subject placement.
+- **Object Eraser (LaMa):** Paint over unwanted objects on the Original image and click **Erase It** to fill them in locally into the Result pane, where you can compare, copy, export, or run Remove Background next.
+- **Export dialog:** Set output format (PNG, JPG, WebP), proportional scaling (`25%` to `200%` or linked pixel dimensions), filename patterns (`{name}`, `{n}`), auto-crop, saved presets (also switchable from the footer preset menu), backgrounds (transparent, solid color, gradient, image, or blurred original), and edge/color adjustments (softness, shrink/grow, defringe, drop shadow, outline, brightness/contrast/saturation). Flip and rotate controls sit on the center divider next to zoom and compare.
 - **Batch mode:** Drop multiple files or a folder, inspect results in a contact sheet, flag cutouts for Refine Cutout, and export them together.
 - **Performance and themes:** Optional GPU acceleration (DirectML on Windows, experimental WebGPU on Linux), low-memory mode, processing resolution controls, and Dark, Light, System, or custom `.cutouttheme` themes.
 

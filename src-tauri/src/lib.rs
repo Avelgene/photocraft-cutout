@@ -302,9 +302,7 @@ struct CustomModel {
 }
 
 fn custom_models_dir(_app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let dir = portable::custom_models_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-    Ok(dir)
+    Ok(portable::custom_models_dir())
 }
 
 fn read_custom_models(app: &tauri::AppHandle) -> Result<Vec<CustomModel>, AppError> {
@@ -318,7 +316,9 @@ fn read_custom_models(app: &tauri::AppHandle) -> Result<Vec<CustomModel>, AppErr
 }
 
 fn write_custom_models(app: &tauri::AppHandle, list: &[CustomModel]) -> Result<(), AppError> {
-    let file = custom_models_dir(app)?.join("models.json");
+    let dir = custom_models_dir(app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let file = dir.join("models.json");
     let text = serde_json::to_string_pretty(list).map_err(|e| AppError::Io(e.to_string()))?;
     std::fs::write(&file, text).map_err(|e| AppError::Io(e.to_string()))
 }
@@ -501,37 +501,6 @@ fn clear_erased() {
     }
 }
 
-/// Saves a photo (for example one made by the object eraser) to a file the
-/// user chose. PNG or JPG, by the file's extension: the photo is saved as it
-/// is, with no background removal or effects.
-#[tauri::command]
-async fn save_photo(path: String, destination: String) -> Result<(), AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let photo = image::open(&path).map_err(|e| AppError::DecodeFailed(format!("photo: {e}")))?;
-        let dest = PathBuf::from(&destination);
-        let is_jpeg = dest
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
-            .unwrap_or(false);
-
-        if is_jpeg {
-            let file = std::fs::File::create(&dest).map_err(|e| AppError::Io(e.to_string()))?;
-            let mut writer = std::io::BufWriter::new(file);
-            DynamicImage::ImageRgb8(photo.to_rgb8())
-                .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 95))
-                .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-        } else {
-            photo
-                .save_with_format(&dest, image::ImageFormat::Png)
-                .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| AppError::Io(format!("save task panicked: {e}")))?
-}
-
 /// The result of asking GitHub for the newest release.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -652,6 +621,7 @@ async fn import_custom_model(
     // Models can be hundreds of MB, so the copy runs off the UI thread.
     tauri::async_runtime::spawn_blocking(move || {
         let dir = custom_models_dir(&app)?;
+        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
         let mut list = read_custom_models(&app)?;
 
         let millis = std::time::SystemTime::now()
@@ -1552,91 +1522,6 @@ async fn render_cutout_png(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Folder holding the file most recently prepared for dragging out of the
-/// window. Replaced (and the old one deleted) each time a new file is prepared.
-static LAST_DRAG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DragFiles {
-    /// The finished image, named after the original photo.
-    path: String,
-    /// A small preview picture shown under the cursor while dragging.
-    icon_path: String,
-}
-
-/// Renders the cutout exactly as an export would, into a temporary file the
-/// user can drag into another app, plus a small preview for the drag cursor.
-#[tauri::command]
-async fn prepare_drag_file(
-    app: tauri::AppHandle,
-    result_path: String,
-    file_stem: String,
-    format: Option<String>,
-    background: Option<String>,
-    background_image: Option<String>,
-    original_path: Option<String>,
-    effects: Option<image_ops::Effects>,
-) -> Result<DragFiles, AppError> {
-    if !std::path::Path::new(&result_path).exists() {
-        return Err(AppError::Io(
-            "The processed image is no longer available. Try removing the background again."
-                .to_string(),
-        ));
-    }
-
-    let format = image_ops::ExportFormat::from_key(format.as_deref());
-    let color = background.as_deref().and_then(image_ops::parse_hex_color);
-    let fx = effects.unwrap_or_default();
-
-    // Keep the file name friendly: drop characters Windows doesn't allow.
-    let stem: String = file_stem
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
-        .collect();
-    let stem = if stem.trim().is_empty() { "cutout".to_string() } else { stem.trim().to_string() };
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = results_dir(&app)?
-            .join("drag")
-            .join(format!("{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-
-        let file = dir.join(format!("{stem}-cutout.{}", format.extension()));
-        let backdrop = load_backdrop_image(background_image.as_deref())?;
-        let blur_source = load_blur_source(original_path.as_deref(), &fx)?;
-        let render = image_ops::ExportRender {
-            format,
-            color,
-            image: backdrop.as_ref(),
-            fx,
-            blur_source: blur_source.as_ref(),
-        };
-        image_ops::export_cutout(&result_path, &file, &render)?;
-
-        let icon = dir.join("drag-preview.png");
-        image::open(&file)
-            .map_err(|e| AppError::DecodeFailed(format!("drag file: {e}")))?
-            .thumbnail(160, 160)
-            .save_with_format(&icon, image::ImageFormat::Png)
-            .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-
-        if let Ok(mut last) = LAST_DRAG_DIR.lock() {
-            if let Some(old) = last.replace(dir.clone()) {
-                let _ = std::fs::remove_dir_all(old);
-            }
-        }
-
-        Ok(DragFiles {
-            path: file.display().to_string(),
-            icon_path: icon.display().to_string(),
-        })
-    })
-    .await
-    .map_err(|e| AppError::Io(format!("drag preparation task panicked: {e}")))?
-}
-
 /// Writes raw image bytes (from a clipboard paste in the frontend, via the
 /// browser's Clipboard API) to a temp file in the app's cache directory,
 /// returning its path. This lets pasted images reuse the exact same
@@ -1823,7 +1708,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_drag::init())
         .manage(ImageCache(Mutex::new(None)))
         .setup(|app| {
             // Allow Tauri's asset protocol to serve cached results, thumbnails,
@@ -1890,9 +1774,7 @@ pub fn run() {
             generate_result_thumbnail,
             erase_objects,
             clear_erased,
-            save_photo,
             render_cutout_png,
-            prepare_drag_file,
             list_custom_models,
             import_custom_model,
             delete_custom_model,
