@@ -16,14 +16,19 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-fn log_path() -> PathBuf {
-    crate::portable::perf_log_path()
+fn log_path() -> Option<PathBuf> {
+    crate::portable::checked_data_path(&crate::portable::perf_log_path()).ok()
 }
 
 /// Starts a fresh log for this app run so the file only ever contains one
 /// session and can't grow without bound across launches.
 pub fn reset_log() {
-    let _ = std::fs::write(log_path(), "");
+    if let Some(path) = log_path() {
+        if let Some(parent) = path.parent() {
+            let _ = crate::portable::ensure_data_dir_exists(parent);
+        }
+        let _ = std::fs::write(path, "");
+    }
     log_line("--- Cutout session started ---");
 }
 
@@ -31,12 +36,14 @@ pub fn reset_log() {
 /// so diagnostics can never break the app) and mirrors it to stderr.
 pub fn log_line(line: &str) {
     eprintln!("{line}");
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path())
-    {
-        let _ = writeln!(f, "{line}");
+    if let Some(path) = log_path() {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(f, "{line}");
+        }
     }
 }
 

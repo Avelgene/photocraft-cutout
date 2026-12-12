@@ -1,4 +1,4 @@
-/* Extra styles for Cutout 2.3.0: the batch contact sheet. */
+/* Extra styles for PhotoCraft Cutout */
 
 /* The Memory and speed switches look like the GPU one: equal parts across the
    panel. Before, the last button stretched and looked much longer. */
@@ -11,136 +11,6 @@
 #resToggle .theme-option {
   flex: 1 1 0;
   text-align: center;
-}
-
-.batch-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 18px 0;
-}
-
-.batch-tools-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.batch-tools.hidden,
-.batch-tools-group.hidden,
-.batch-sheet.hidden {
-  display: none !important;
-}
-
-.batch-flag-count {
-  font-size: 12px;
-  opacity: 0.75;
-}
-
-.batch-sheet {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 12px;
-  padding: 12px 18px;
-  align-content: start;
-}
-
-.sheet-cell {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.sheet-cell:hover {
-  background: rgba(127, 127, 127, 0.12);
-}
-
-.sheet-cell.flagged {
-  border-color: var(--accent, #0a84ff);
-  background: rgba(10, 132, 255, 0.1);
-}
-
-.sheet-thumb {
-  aspect-ratio: 1 / 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: 8px;
-  background-color: #ffffff;
-}
-
-.sheet-img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.batch-sheet[data-bg="light"] .sheet-thumb {
-  background: #ffffff;
-}
-
-.batch-sheet[data-bg="dark"] .sheet-thumb {
-  background: #14161b;
-}
-
-.batch-sheet[data-bg="checker"] .sheet-thumb {
-  background-color: #eceef2;
-  background-image:
-    linear-gradient(45deg, #c9ccd3 25%, transparent 25%),
-    linear-gradient(-45deg, #c9ccd3 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #c9ccd3 75%),
-    linear-gradient(-45deg, transparent 75%, #c9ccd3 75%);
-  background-size: 16px 16px;
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-}
-
-.sheet-name {
-  font-size: 11px;
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sheet-flag {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-radius: 11px;
-  background: rgba(0, 0, 0, 0.45);
-  color: #ffffff;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.sheet-cell.flagged .sheet-flag {
-  background: var(--accent, #0a84ff);
-}
-
-.sheet-empty {
-  grid-column: 1 / -1;
-  padding: 24px 0;
-  text-align: center;
-  opacity: 0.7;
-  font-size: 13px;
 }
 
 /* PhotoCraft integration UI */
@@ -1728,9 +1598,99 @@ select:focus-visible {
   height: 20px !important;
 }
 
+/* ---------- Unified Disabled / Greyed-Out Button State (Dark & Light) ---------- */
 
+.btn:disabled,
+.btn-ghost:disabled,
+.btn-secondary:disabled,
+.btn-confirm:disabled,
+.btn-confirm-soft:disabled,
+.btn-cancel:disabled,
+.btn-attention:disabled,
+.refine-cta-btn:disabled {
+  background: var(--bg-2);
+  color: var(--text-2);
+  border-color: var(--border);
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
 
+.btn:disabled:hover,
+.btn:disabled:active,
+.btn-ghost:disabled:hover,
+.btn-secondary:disabled:hover,
+.btn-confirm:disabled:hover,
+.btn-confirm-soft:disabled:hover,
+.btn-cancel:disabled:hover,
+.btn-attention:disabled:hover {
+  background: var(--bg-2);
+  color: var(--text-2);
+  border-color: var(--border);
+  transform: none;
+}
 
+.btn-primary:disabled {
+  background: var(--bg-3);
+  color: var(--text-2);
+  border-color: var(--border);
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
 
+.zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-2);
+  transform: none;
+}
 
+.zoom-btn:disabled:hover {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-2);
+}
 
+/* ---------- Compact Settings Switch Card & Replace Confirmation Modal ---------- */
+
+.settings-compact-switch-card {
+  padding: 10px 14px;
+}
+
+.confirm-modal-panel {
+  width: min(440px, calc(100vw - 32px));
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+.confirm-modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--text-0);
+}
+
+.confirm-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+
+.confirm-modal-switch {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+}
+
+.confirm-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}

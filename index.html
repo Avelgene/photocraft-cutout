@@ -40,22 +40,6 @@
           </div>
         </div>
 
-        <!-- Batch workspace toolbar -->
-        <div id="batchToolbar" class="workspace-toolbar hidden">
-          <button id="batchBackBtn" class="btn btn-ghost btn-icon" aria-label="Back" title="Back">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div class="file-meta">
-            <span id="batchSummary" class="file-name">&mdash;</span>
-          </div>
-          <div class="toolbar-actions">
-            <select id="batchModelSelect" class="model-select" title="AI model"></select>
-            <button id="batchStartBtn" class="btn btn-primary">Remove Backgrounds</button>
-            <button id="batchCancelBtn" class="btn btn-cancel hidden">Cancel</button>
-          </div>
-        </div>
       </div>
 
       <div class="app-topbar-utility">
@@ -152,7 +136,7 @@
             <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-settings-tab="photocraft">PhotoCraft</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="models">Models</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="performance">Performance</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="appearance">Appearance</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="general">General</button>
           </div>
           <button id="settingsCloseBtn" class="btn btn-ghost btn-icon-sm" title="Close Settings (Esc)" aria-label="Close">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -193,6 +177,7 @@
                 <div class="settings-inline-actions">
                   <button id="pcInstallPluginsBtn" class="btn btn-secondary btn-small">Install Menu Plug-ins</button>
                   <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to Folder&hellip;</button>
+                  <button id="pcUninstallPluginsBtn" class="btn btn-cancel btn-small" disabled title="Remove PhotoCraft Cutout menu plug-ins from disk and unregister them from PhotoCraft">Uninstall</button>
                 </div>
               </div>
               <p class="settings-hint" id="pcPluginInstallHint">Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter &rsaquo; Plug-ins.</p>
@@ -304,8 +289,8 @@
           </div>
         </div>
 
-        <!-- Tab 4: Appearance & About -->
-        <div class="settings-tab-pane" data-settings-pane="appearance" role="tabpanel">
+        <!-- Tab 4: General & Appearance -->
+        <div class="settings-tab-pane" data-settings-pane="general" role="tabpanel">
           <div class="settings-card-stack">
             <div class="settings-two-col">
               <div class="settings-card">
@@ -327,6 +312,14 @@
                 </div>
                 <p class="settings-hint" id="updateStatus">PhotoCraft Cutout only connects to GitHub when you click this button.</p>
               </div>
+            </div>
+
+            <div class="settings-card settings-compact-switch-card">
+              <label class="toggle-switch-row">
+                <span class="toggle-switch-label">Always replace current image on drag or paste without asking</span>
+                <input type="checkbox" id="alwaysReplaceCheck" class="toggle-switch-input" />
+                <span class="toggle-switch-track" aria-hidden="true"></span>
+              </label>
             </div>
 
             <div class="settings-card">
@@ -354,10 +347,10 @@
                     </div>
                     <div class="image-picker">
                       <input id="themeName" class="text-input" type="text" maxlength="40" placeholder="Name this theme" aria-label="Theme name" />
-                      <button id="themeSaveBtn" class="btn btn-confirm btn-small">Save</button>
+                      <button id="themeSaveBtn" class="btn btn-confirm btn-small" disabled>Save</button>
                     </div>
                     <div class="image-picker">
-                      <button id="themeDeleteBtn" class="btn btn-cancel btn-small">Delete Saved</button>
+                      <button id="themeDeleteBtn" class="btn btn-cancel btn-small" disabled>Delete Saved</button>
                       <button id="themeResetBtn" class="btn btn-ghost btn-small">Reset</button>
                     </div>
                   </div>
@@ -426,12 +419,10 @@
               <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
-          <p class="dropzone-title">Drop images or a folder here</p>
+          <p class="dropzone-title">Drop an image here</p>
           <p class="dropzone-subtitle">PNG, JPG, WebP, BMP, TIFF, or GIF &mdash; any resolution &middot; <kbd class="kbd">Ctrl+V</kbd> to paste</p>
           <div class="dropzone-actions">
-            <button id="browseBtn" class="btn btn-primary">Browse Files</button>
-            <button id="browseMultipleBtn" class="btn btn-ghost">Select Multiple</button>
-            <button id="browseFolderBtn" class="btn btn-ghost">Select Folder</button>
+            <button id="browseBtn" class="btn btn-primary">Open Image</button>
           </div>
           <div id="pcDropBar" class="pc-drop-bar">
             <div class="pc-drop-head">
@@ -449,47 +440,6 @@
           </div>
         </div>
         <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp" hidden />
-      </section>
-
-      <!-- Batch workspace: shown once 2+ images are selected at once -->
-      <section id="batchWorkspace" class="batch-workspace hidden">
-        <div id="batchTools" class="batch-tools hidden">
-          <div class="theme-toggle" id="batchViewToggle">
-            <button class="theme-option active" data-view="list">List</button>
-            <button class="theme-option" data-view="sheet">Contact Sheet</button>
-          </div>
-          <div id="sheetOptions" class="batch-tools-group hidden">
-            <div class="theme-toggle" id="sheetBgToggle">
-              <button class="theme-option active" data-sheetbg="checker">Checkerboard</button>
-              <button class="theme-option" data-sheetbg="light">Light</button>
-              <button class="theme-option" data-sheetbg="dark">Dark</button>
-            </div>
-            <span id="sheetFlagCount" class="batch-flag-count tabular"></span>
-            <button id="sheetFixBtn" class="btn btn-confirm btn-small" disabled title="Open the flagged images one after another in Refine Cutout">Refine Flagged</button>
-          </div>
-        </div>
-
-        <div class="batch-list" id="batchList"></div>
-        <div id="batchSheet" class="batch-sheet hidden"></div>
-
-        <div class="workspace-footer">
-          <span id="batchStatusText" class="status-text"></span>
-          <div class="footer-right">
-            <div class="footer-group footer-export-group">
-              <span class="footer-group-label">Export</span>
-              <div class="preset-split" id="batchPresetSplit">
-                <button id="batchExportOptionsBtn" class="btn btn-ghost preset-split-main export-options-btn" title="Open Export settings">
-                  <span class="export-preset-name">Default</span>
-                </button>
-                <button id="batchPresetMenuBtn" class="btn btn-ghost preset-split-caret" aria-label="Switch preset" aria-haspopup="menu" aria-expanded="false" title="Switch preset">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
-                </button>
-                <div id="batchPresetDropup" class="preset-dropup hidden" role="menu"></div>
-              </div>
-              <button id="batchExportBtn" class="btn btn-primary" disabled>Export All</button>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- Workspace (populated once a single image is loaded) -->
@@ -604,7 +554,6 @@
           </div>
 
           <div class="refine-zone refine-zone-cta">
-            <button id="refineNextFlaggedBtn" class="btn btn-secondary btn-small hidden" title="Advance to the next flagged image in your batch">Next Flagged &rarr;</button>
             <button id="refineApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled title="Re-evaluate highlighted areas (Enter)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
               <span>Re-evaluate</span>
@@ -763,15 +712,15 @@
               <div class="settings-field">
                 <span class="settings-label">File name pattern</span>
                 <input id="fileNameTemplate" class="text-input" type="text" maxlength="80" placeholder="{name}-cutout" aria-label="File name pattern" />
-                <p class="settings-hint">Use <code>{name}</code> for source name and <code>{n}</code> for batch index.</p>
+                <p class="settings-hint">Use <code>{name}</code> for the source file name.</p>
               </div>
               <div class="settings-field">
                 <span class="settings-label">Presets</span>
                 <select id="presetSelect" class="model-select size-select" aria-label="Saved presets"></select>
                 <input id="presetName" class="text-input" type="text" maxlength="40" placeholder="Name this setup" aria-label="Preset name" />
                 <div class="settings-inline-actions">
-                  <button id="presetSaveBtn" class="btn btn-confirm btn-small">Save Preset</button>
-                  <button id="presetDeleteBtn" class="btn btn-cancel btn-small">Delete</button>
+                  <button id="presetSaveBtn" class="btn btn-confirm btn-small" disabled>Save Preset</button>
+                  <button id="presetDeleteBtn" class="btn btn-cancel btn-small" disabled>Delete</button>
                 </div>
               </div>
             </div>
@@ -904,6 +853,25 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirmation modal when dragging or pasting an image while one is already loaded -->
+    <div id="replaceConfirmOverlay" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="replaceConfirmTitle">
+      <div class="settings-panel confirm-modal-panel">
+        <div class="confirm-modal-head">
+          <h2 id="replaceConfirmTitle">Replace current image?</h2>
+        </div>
+        <p id="replaceConfirmDesc" class="confirm-modal-desc">Loading a new image will replace the current image and any unsaved edits.</p>
+        <label class="toggle-switch-row confirm-modal-switch">
+          <span class="toggle-switch-label">Always replace without asking</span>
+          <input type="checkbox" id="replaceAlwaysCheck" class="toggle-switch-input" />
+          <span class="toggle-switch-track" aria-hidden="true"></span>
+        </label>
+        <div class="confirm-modal-footer">
+          <button id="replaceCancelBtn" class="btn btn-cancel">Cancel</button>
+          <button id="replaceConfirmBtn" class="btn btn-primary">Replace Image</button>
         </div>
       </div>
     </div>

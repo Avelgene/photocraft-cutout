@@ -81,20 +81,67 @@ fn dir_is_writable(dir: &Path) -> bool {
     }
 }
 
-/// Root `data/` directory stored right inside the portable folder.
+/// Root `data/` directory stored strictly inside the portable folder.
 ///
-/// Falls back to a temp directory only if the portable folder itself is on
-/// read-only media so the app never crashes on launch.
+/// Hard rule: PhotoCraft Cutout never falls back to `%TEMP%`, `%APPDATA%`, or
+/// `%LOCALAPPDATA%` for internal files. Call `ensure_writable_data_dir()` at
+/// startup before creating logs or Tauri state.
 pub fn data_dir() -> &'static PathBuf {
-    DATA_DIR.get_or_init(|| {
-        let candidate = app_dir().join("data");
-        if dir_is_writable(&candidate) {
-            return candidate;
+    DATA_DIR.get_or_init(|| app_dir().join("data"))
+}
+
+/// Verifies that `<app_dir>/data` can be created and written to. Returns a
+/// user-facing error message if the portable folder is read-only.
+pub fn ensure_writable_data_dir() -> Result<(), String> {
+    let dir = data_dir();
+    if dir_is_writable(dir) {
+        return Ok(());
+    }
+    Err(format!(
+        "PhotoCraft Cutout is portable and stores all app files inside its own folder, which is currently read-only:\n\n{}\n\nMove the PhotoCraft Cutout folder to a writable location (such as your Desktop or Documents) and launch it again.",
+        app_dir().display()
+    ))
+}
+
+/// Normalizes lexical `.` and `..` components without requiring the path to
+/// exist on disk yet, so `checked_data_path` works before creating new files.
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
         }
-        let fallback = std::env::temp_dir().join("PhotoCraft-Cutout-data");
-        let _ = std::fs::create_dir_all(&fallback);
-        fallback
-    })
+    }
+    out
+}
+
+/// Ensures an internal app write target stays strictly inside `<app_dir>/data/`.
+/// Rejects relative `..` escapes or any path outside the portable data folder.
+pub fn checked_data_path(path: &Path) -> Result<PathBuf, String> {
+    let root = normalize_lexical(data_dir());
+    let candidate = normalize_lexical(path);
+    if candidate.starts_with(&root) {
+        Ok(candidate)
+    } else {
+        Err(format!(
+            "Refusing to write internal file outside the portable data folder: {}",
+            path.display()
+        ))
+    }
+}
+
+/// Checks `path` against `checked_data_path` and creates its directory tree.
+pub fn ensure_data_dir_exists(dir: &Path) -> Result<PathBuf, String> {
+    let safe = checked_data_path(dir)?;
+    std::fs::create_dir_all(&safe).map_err(|e| e.to_string())?;
+    Ok(safe)
 }
 
 fn subdir(parts: &[&str]) -> PathBuf {
@@ -125,15 +172,10 @@ pub fn results_cache_dir() -> PathBuf {
     subdir(&["cache", "results"])
 }
 
-/// Directory for batch list thumbnail previews (created lazily on write).
-pub fn thumbs_cache_dir() -> PathBuf {
-    subdir(&["cache", "thumbs"])
-}
-
 /// Directory for the WebView user data profile (`localStorage`, presets, themes).
 pub fn webview_dir() -> PathBuf {
     let dir = subdir(&["webview"]);
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = ensure_data_dir_exists(&dir);
     dir
 }
 
@@ -192,8 +234,11 @@ pub fn load_window_state() -> Option<SavedWindowState> {
 }
 
 pub fn save_window_state(state: &SavedWindowState) {
-    if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = std::fs::write(window_state_path(), json);
+    if let (Ok(json), Ok(path)) = (
+        serde_json::to_string_pretty(state),
+        checked_data_path(&window_state_path()),
+    ) {
+        let _ = std::fs::write(path, json);
     }
 }
 
@@ -302,11 +347,22 @@ mod tests {
         assert!(custom_models_dir().starts_with(root));
         assert!(theme_images_dir().starts_with(root));
         assert!(results_cache_dir().starts_with(root));
-        assert!(thumbs_cache_dir().starts_with(root));
         assert!(webview_dir().starts_with(root));
         assert!(photocraft_config_path().starts_with(root));
         assert!(photocraft_token_path().starts_with(root));
         assert!(window_state_path().starts_with(root));
         assert!(perf_log_path().starts_with(root));
+    }
+
+    #[test]
+    fn checked_data_path_rejects_paths_outside_data_dir() {
+        let inside = data_dir().join("cache").join("results").join("out.png");
+        assert!(checked_data_path(&inside).is_ok());
+
+        let escaped = data_dir().join("..").join("outside.txt");
+        assert!(checked_data_path(&escaped).is_err());
+
+        let external = std::env::temp_dir().join("leak.txt");
+        assert!(checked_data_path(&external).is_err());
     }
 }

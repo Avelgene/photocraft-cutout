@@ -12,7 +12,7 @@ On first launch, a guided setup screen recommends a default model for your hardw
 - **Guided setup and plug-in install:** Recommends a model based on your GPU and RAM, detects missing PhotoCraft plug-ins, and installs or updates them from inside the app.
 - **PhotoCraft integration (optional):** Adds Mask, Cutout Layer, and Open in Editor actions under PhotoCraft's Filter › Plug-ins menu. Layers sent from PhotoCraft show a linked header so you can apply the result back directly.
 - **Refine Cutout:** Paint Keep or Drop hints across the Original and Result frames and re-run AI edge detection on just that area instead of starting over.
-- **Portable-only layout:** Everything lives in a `data/` folder next to the app. Delete the folder to remove it.
+- **Portable-only layout:** Internal settings, models, cache, and logs stay inside `data/` next to the app. The app never writes outside its folder unless you explicitly export a file or install PhotoCraft plug-ins.
 - **Tabbed Settings and docked Export dialog:** Settings are split into four tabs. The Export dialog docks over the Original pane with top-anchored tabs so you can see live changes on the Result pane.
 
 ## Download and run
@@ -54,7 +54,7 @@ You do not need PhotoCraft to use PhotoCraft Cutout. If you do use [PhotoCraft](
 ### Guided setup
 
 1. Open Quick setup on first launch (or go to Settings › PhotoCraft). Standard install folders are checked automatically; if PhotoCraft isn't found, click **Choose photocraft.exe…** to pick it.
-2. Click **Install Plug-ins** (or **Update Plug-ins**). The app checks both disk and PhotoCraft's live plug-in list, flags missing plug-ins in the titlebar and home screen, and registers them when PhotoCraft is connected. You can also use **Save to folder…** in Settings › PhotoCraft and point PhotoCraft's Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory.
+2. Click **Install Plug-ins** (or **Update Plug-ins**). The app checks both disk and PhotoCraft's live plug-in list, flags missing plug-ins in the titlebar and home screen, and registers them when PhotoCraft is connected. You can also use **Save to folder…** in Settings › PhotoCraft and point PhotoCraft's Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory, or click **Uninstall** to remove our `.wasm` files and unregister them from PhotoCraft.
 3. Click **Launch PhotoCraft** to start it with the local HMAC-SHA256 loopback bridge enabled, then run an action under Filter › Plug-ins (or use Pull Active Layer, Quick Mask, or Quick Cutout from the home screen):
 
 | Menu action | What it does |
@@ -68,8 +68,8 @@ Closing the window exits the app by default. If you want the menu plug-ins to st
 ## Other editor tools
 
 - **Object Eraser (LaMa):** Paint over unwanted objects on the Original image and click **Erase It** to fill them in locally into the Result pane, where you can compare, copy, export, or run Remove Background next.
-- **Export dialog:** Set output format (PNG, JPG, WebP), proportional scaling (`25%` to `200%` or linked pixel dimensions), filename patterns (`{name}`, `{n}`), auto-crop, saved presets (also switchable from the footer preset menu), backgrounds (transparent, solid color, gradient, image, or blurred original), and edge/color adjustments (softness, shrink/grow, defringe, drop shadow, outline, brightness/contrast/saturation). Flip and rotate controls sit on the center divider next to zoom and compare.
-- **Batch mode:** Drop multiple files or a folder, inspect results in a contact sheet, flag cutouts for Refine Cutout, and export them together.
+- **Export dialog:** Set output format (PNG, JPG, WebP), proportional scaling (`25%` to `200%` or linked pixel dimensions), filename patterns (`{name}`), auto-crop, saved presets (also switchable from the footer preset menu), backgrounds (transparent, solid color, gradient, image, or blurred original), and edge/color adjustments (softness, shrink/grow, defringe, drop shadow, outline, brightness/contrast/saturation). Flip and rotate controls sit on the center divider next to zoom and compare.
+- **Drag and paste:** Drop or paste an image anywhere in the window. If an image is already loaded, the app asks before replacing it (you can enable "Always replace without asking" in the prompt or in Settings › General).
 - **Performance and themes:** Optional GPU acceleration (DirectML on Windows, experimental WebGPU on Linux), low-memory mode, processing resolution controls, and Dark, Light, System, or custom `.cutouttheme` themes.
 
 ## Models
@@ -108,7 +108,7 @@ Imported models are saved under `data/custom-models/` and work in both the stand
 - **CPU:** 64-bit processor with AVX2 support.
 - **RAM:** 8 GB minimum recommended. Best+ (BiRefNet Full) uses several GB while running; turn on low-memory mode in Settings › Performance if memory is tight.
 - **GPU:** Optional. Auto in Settings › Performance uses a dedicated GPU when available and falls back to CPU otherwise.
-- **Network access:** Images stay local. The app only connects to the internet when you click Download in Settings › Models or Check for updates in Settings › Appearance.
+- **Network access:** Images stay local. The app only connects to the internet when you click Download in Settings › Models or Check for updates in Settings › General.
 - **Logs:** Session logs are written to `data/cutout-perf.log`. Attach that file when filing a bug on [GitHub Issues](https://github.com/Avelgene/photocraft-cutout/issues).
 
 ## License and credits

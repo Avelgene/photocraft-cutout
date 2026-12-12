@@ -146,7 +146,7 @@ pub fn load_config(app: &tauri::AppHandle) -> PhotoCraftConfig {
 }
 
 pub fn save_config(app: &tauri::AppHandle, cfg: &PhotoCraftConfig) -> Result<(), AppError> {
-    let path = config_file_path(app)?;
+    let path = crate::portable::checked_data_path(&config_file_path(app)?).map_err(AppError::Io)?;
     let text = serde_json::to_string_pretty(cfg).map_err(|e| AppError::Io(e.to_string()))?;
     std::fs::write(&path, text).map_err(|e| AppError::Io(e.to_string()))?;
     if let Ok(mut guard) = CACHED_CONFIG.lock() {
@@ -181,7 +181,7 @@ fn bytes_to_lower_hex(bytes: &[u8]) -> String {
 }
 
 fn ensure_managed_token(app: &tauri::AppHandle) -> Result<(PathBuf, String), AppError> {
-    let path = managed_token_path(app)?;
+    let path = crate::portable::checked_data_path(&managed_token_path(app)?).map_err(AppError::Io)?;
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let trimmed = existing.trim().to_lowercase();
         if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1167,6 +1167,19 @@ fn live_install_plugins(client: &mut PcClient) -> Result<usize, AppError> {
     Ok(installed)
 }
 
+fn live_remove_plugins(client: &mut PcClient) -> usize {
+    let mut removed = 0usize;
+    for (_, plugin_id, _, _) in BUNDLED_WASMS {
+        if client
+            .execute_command("plugin.remove", json!({ "id": plugin_id }))
+            .is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Starts the lightweight background watcher that keeps connection status in
 /// sync, auto-installs the `.wasm` menu triggers once per PhotoCraft session,
 /// and reacts when the user clicks `Filter › Plug-ins › Cutout: …`.
@@ -1593,6 +1606,87 @@ pub async fn photocraft_install_plugins(
     .map_err(|e| AppError::Io(format!("plugin install task panicked: {e}")))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUninstallReport {
+    pub removed_files: Vec<String>,
+    pub folders: Vec<String>,
+    pub live_unregistered: usize,
+    pub plugins: PluginInstallStatus,
+}
+
+/// Deletes ONLY our three bundled `.wasm` menu trigger files from the given
+/// candidate directories, leaving every other file in those folders untouched.
+fn uninstall_plugins_in_dirs(dirs: &[PathBuf]) -> (Vec<String>, Vec<String>) {
+    let mut removed_files = Vec::new();
+    let mut folders = Vec::new();
+    for dir in dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut removed_here = false;
+        for (filename, _, _, _) in BUNDLED_WASMS {
+            let candidate = dir.join(filename);
+            if candidate.is_file() && std::fs::remove_file(&candidate).is_ok() {
+                removed_files.push(filename.to_string());
+                removed_here = true;
+            }
+        }
+        if removed_here {
+            folders.push(dir.display().to_string());
+        }
+    }
+    (removed_files, folders)
+}
+
+/// Uninstalls our three `.wasm` plug-ins from disk across all known PhotoCraft
+/// plug-in folders, unregisters them live if PhotoCraft is connected, and turns
+/// off auto-registration so the background watcher does not re-add them.
+#[tauri::command]
+pub async fn photocraft_uninstall_plugins(
+    app: tauri::AppHandle,
+) -> Result<PluginUninstallReport, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cfg = load_config(&app);
+        let dirs = candidate_plugin_dirs(&app, &cfg);
+        let (removed_files, folders) = uninstall_plugins_in_dirs(&dirs);
+
+        // Clean up our fallback directory inside `data/` if it is now empty.
+        let fallback = crate::portable::plugins_fallback_dir();
+        if fallback.is_dir() {
+            let is_empty = std::fs::read_dir(&fallback)
+                .map(|mut rd| rd.next().is_none())
+                .unwrap_or(false);
+            if is_empty {
+                let _ = std::fs::remove_dir(&fallback);
+            }
+        }
+
+        // Disable auto-registration and forget any custom saved plug-ins folder
+        // so the watcher never re-registers them automatically after uninstall.
+        cfg.auto_install_menu_plugins = false;
+        cfg.plugins_dir = None;
+        let _ = save_config(&app, &cfg);
+
+        let live_unregistered = connect_best(&app)
+            .map(|(mut client, _)| live_remove_plugins(&mut client))
+            .unwrap_or(0);
+
+        let (status, _) = probe_status(&app);
+        let plugins = status.plugins.clone();
+        let _ = app.emit("photocraft-status", &status);
+
+        Ok(PluginUninstallReport {
+            removed_files,
+            folders,
+            live_unregistered,
+            plugins,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("plugin uninstall task panicked: {e}")))?
+}
+
 /// Pulls the active layer from PhotoCraft into a temporary PNG file so Cutout
 /// can open it directly in its workspace.
 #[tauri::command]
@@ -2017,5 +2111,31 @@ mod tests {
         assert_eq!(doc.name, "test.psd");
         assert_eq!(doc.active_layer_id, Some(1));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn uninstall_plugins_in_dirs_removes_only_bundled_wasms() {
+        let base = std::env::temp_dir().join(format!(
+            "pc-uninstall-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("cutout-mask.wasm"), WASM_MASK).unwrap();
+        std::fs::write(base.join("cutout-layer.wasm"), WASM_LAYER).unwrap();
+        std::fs::write(base.join("cutout-editor.wasm"), WASM_EDITOR).unwrap();
+        std::fs::write(base.join("third-party-filter.wasm"), b"\0asm-other").unwrap();
+
+        let (removed, folders) = uninstall_plugins_in_dirs(&[base.clone()]);
+        assert_eq!(removed.len(), 3);
+        assert_eq!(folders.len(), 1);
+        assert!(!base.join("cutout-mask.wasm").exists());
+        assert!(!base.join("cutout-layer.wasm").exists());
+        assert!(!base.join("cutout-editor.wasm").exists());
+        assert!(base.join("third-party-filter.wasm").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

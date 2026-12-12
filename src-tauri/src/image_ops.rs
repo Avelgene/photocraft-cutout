@@ -126,14 +126,6 @@ impl ExportFormat {
             _ => ExportFormat::Png,
         }
     }
-
-    pub fn extension(self) -> &'static str {
-        match self {
-            ExportFormat::Png => "png",
-            ExportFormat::Jpg => "jpg",
-            ExportFormat::Webp => "webp",
-        }
-    }
 }
 
 /// Parses "#rrggbb" (the leading # is optional) into RGB bytes.

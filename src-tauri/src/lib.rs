@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use image::DynamicImage;
 use serde::Serialize;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -85,30 +85,6 @@ struct RemoveBackgroundResult {
     backend: Option<String>,
 }
 
-/// One entry in a batch job's outcome: either a successful result or a
-/// per-file error, keyed by the original source path so the frontend can
-/// match it back to the item in its list. Kept separate from the single-image
-/// `RemoveBackgroundResult` (rather than reusing it with an Option) so a
-/// batch failure is structurally impossible to mistake for a success on the
-/// frontend — the two cases are different variants, not different states of
-/// the same shape.
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase", tag = "status")]
-enum BatchItemResult {
-    #[serde(rename_all = "camelCase")]
-    Success {
-        source_path: String,
-        result_path: String,
-        width: u32,
-        height: u32,
-        elapsed_ms: u64,
-    },
-    #[serde(rename_all = "camelCase")]
-    Failed {
-        source_path: String,
-        error: String,
-    },
-}
 
 /// Monotonically increasing counter used to give each generated result file
 /// a unique name within this run, so consecutive results never collide or
@@ -178,8 +154,8 @@ pub(crate) fn results_dir(_app: &tauri::AppHandle) -> Result<&'static PathBuf, A
         return Ok(dir);
     }
 
-    let dir = portable::results_cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let dir = portable::ensure_data_dir_exists(&portable::results_cache_dir())
+        .map_err(AppError::Io)?;
 
     let _ = RESULTS_DIR.set(dir);
     Ok(RESULTS_DIR.get().expect("just set"))
@@ -316,8 +292,7 @@ fn read_custom_models(app: &tauri::AppHandle) -> Result<Vec<CustomModel>, AppErr
 }
 
 fn write_custom_models(app: &tauri::AppHandle, list: &[CustomModel]) -> Result<(), AppError> {
-    let dir = custom_models_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let dir = portable::ensure_data_dir_exists(&custom_models_dir(app)?).map_err(AppError::Io)?;
     let file = dir.join("models.json");
     let text = serde_json::to_string_pretty(list).map_err(|e| AppError::Io(e.to_string()))?;
     std::fs::write(&file, text).map_err(|e| AppError::Io(e.to_string()))
@@ -620,8 +595,7 @@ async fn import_custom_model(
 
     // Models can be hundreds of MB, so the copy runs off the UI thread.
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = custom_models_dir(&app)?;
-        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+        let dir = portable::ensure_data_dir_exists(&custom_models_dir(&app)?).map_err(AppError::Io)?;
         let mut list = read_custom_models(&app)?;
 
         let millis = std::time::SystemTime::now()
@@ -890,95 +864,6 @@ async fn remove_background(
     .map_err(|e| AppError::InferenceFailed(format!("background task panicked: {e}")))?
 }
 
-const SUPPORTED_EXTENSIONS: [&str; 8] =
-    ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "gif"];
-
-/// Recursively collects paths of all supported image files under `dir`,
-/// including subfolders, so picking a folder for batch processing behaves
-/// like "grab every image anywhere inside this," matching how people
-/// typically organize photos into nested date/event subfolders. Silently
-/// skips directories it can't read (permissions, etc.) rather than failing
-/// the whole scan over one inaccessible subfolder.
-fn collect_images_recursive(dir: &std::path::Path, out: &mut Vec<String>) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_images_recursive(&path, out);
-        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            if SUPPORTED_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
-                out.push(path.display().to_string());
-            }
-        }
-    }
-}
-
-#[tauri::command]
-fn scan_folder_for_images(folder_path: String) -> Result<Vec<String>, AppError> {
-    let dir = PathBuf::from(&folder_path);
-    if !dir.is_dir() {
-        return Err(AppError::FileNotFound(folder_path));
-    }
-
-    let mut images = Vec::new();
-    collect_images_recursive(&dir, &mut images);
-    images.sort();
-    Ok(images)
-}
-
-/// Directory for small batch-list thumbnail previews, separate from the
-/// full-resolution `results_dir` so the two purposes (final output vs. a
-/// quick 96px preview) never share cleanup logic or naming by accident.
-static THUMBS_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-fn thumbs_dir(_app: &tauri::AppHandle) -> Result<&'static PathBuf, AppError> {
-    if let Some(dir) = THUMBS_DIR.get() {
-        return Ok(dir);
-    }
-
-    let dir = portable::thumbs_cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-
-    let _ = THUMBS_DIR.set(dir);
-    Ok(THUMBS_DIR.get().expect("just set"))
-}
-
-/// Generates a small (96px on the long edge) preview of a source image for
-/// display in the batch list, so items are recognizable at a glance instead
-/// of by filename alone. Returns a file path (loaded via the asset protocol
-/// by the frontend), not base64 \u2014 batches can be dozens of images, and
-/// base64-encoding each one into the JS heap is exactly the memory pattern
-/// this app moved away from for the main preview/result images earlier.
-#[tauri::command]
-fn generate_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, AppError> {
-    let loaded = image_ops::load_image(&path)?;
-
-    const THUMB_MAX: u32 = 96;
-    let (w, h) = (loaded.width, loaded.height);
-    let (tw, th) = if w >= h {
-        (THUMB_MAX, (h as f32 * THUMB_MAX as f32 / w as f32).round() as u32)
-    } else {
-        ((w as f32 * THUMB_MAX as f32 / h as f32).round() as u32, THUMB_MAX)
-    };
-
-    let thumb = loaded
-        .image
-        .resize(tw.max(1), th.max(1), image::imageops::FilterType::Triangle);
-
-    let dir = thumbs_dir(&app)?;
-    let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let thumb_path = dir.join(format!("thumb-{}-{n}.png", std::process::id()));
-    thumb
-        .save_with_format(&thumb_path, image::ImageFormat::Png)
-        .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-
-    Ok(thumb_path.display().to_string())
-}
-
 /// Path of the most recently written fallback preview, so the previous one
 /// can be deleted when a new image is loaded (a preview is only ever needed
 /// for the image currently on screen).
@@ -1026,8 +911,8 @@ async fn generate_preview(
             (*image).clone()
         };
 
-        let dir = results_dir(&app)?.join("previews");
-        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+        let dir = portable::ensure_data_dir_exists(&results_dir(&app)?.join("previews"))
+            .map_err(AppError::Io)?;
 
         let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let preview_path = dir.join(format!("preview-{}-{n}.png", std::process::id()));
@@ -1048,87 +933,6 @@ async fn generate_preview(
     })
     .await
     .map_err(|e| AppError::InferenceFailed(format!("preview task panicked: {e}")))?
-}
-
-/// Processes a list of image paths sequentially, emitting a `batch-progress`
-/// event after each one completes (success or failure) so the frontend can
-/// show live per-file progress rather than waiting for the entire batch to
-/// finish. Failures are recorded and skipped, not fatal to the batch — later
-/// images still get processed. Returns the full set of results at the end
-/// as well, as a convenience for the caller, though the frontend is expected
-/// to build its list incrementally from the events as they arrive.
-#[tauri::command]
-async fn remove_background_batch(
-    app: tauri::AppHandle,
-    paths: Vec<String>,
-    model: Option<String>,
-    cache: tauri::State<'_, ImageCache>,
-) -> Result<Vec<BatchItemResult>, AppError> {
-    let spec = resolve_model_spec(&app, model.as_deref())?;
-
-    clear_cancel_flag();
-
-    // A batch decodes every image on its own, so the decoded photo kept for
-    // single-image mode is not needed here: free it.
-    if let Ok(mut cached) = cache.0.lock() {
-        *cached = None;
-    }
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut results = Vec::with_capacity(paths.len());
-
-        for path in paths {
-            // No `ImageCache` reuse here — unlike the single-image flow,
-            // batch items were never individually previewed/decoded first
-            // via `load_image`, so there is nothing to reuse. Each image is
-            // decoded fresh from disk as part of `run_removal_pipeline`.
-            let item = match run_removal_pipeline(&app, &path, &spec, None) {
-                Ok((result_path, width, height, elapsed_ms)) => BatchItemResult::Success {
-                    source_path: path.clone(),
-                    result_path,
-                    width,
-                    height,
-                    elapsed_ms,
-                },
-                Err(AppError::Cancelled) => {
-                    // Stop the batch here rather than recording this item as
-                    // failed and continuing — a cancellation is a request to
-                    // stop everything, not a per-file problem. Images
-                    // already completed before this point keep their
-                    // results; nothing already written is deleted.
-                    eprintln!("[batch] cancelled before: {path}");
-                    break;
-                }
-                Err(e) => {
-                    eprintln!("[batch] failed on {path}: {e}");
-                    BatchItemResult::Failed {
-                        source_path: path.clone(),
-                        error: e.to_string(),
-                    }
-                }
-            };
-
-            // Best-effort: a failed event emit doesn't abort the batch — the
-            // full `results` vec returned at the end is the fallback if the
-            // frontend somehow misses a live event.
-            if let Err(e) = app.emit("batch-progress", &item) {
-                eprintln!("[batch] couldn't emit progress event (non-fatal): {e}");
-            }
-
-            results.push(item);
-        }
-
-        // Low-memory mode: the batch is over, so free the model right away
-        // instead of waiting for it to sit idle.
-        if inference::low_memory_active() {
-            inference::unload_all();
-            memstat::log_memory("batch finished, model unloaded");
-        }
-
-        Ok(results)
-    })
-    .await
-    .map_err(|e| AppError::InferenceFailed(format!("batch task panicked: {e}")))?
 }
 
 #[derive(Serialize)]
@@ -1447,41 +1251,6 @@ fn clear_touchups() {
     }
 }
 
-/// Stops one touch-up file from being deleted by `clear_touchups`. Used when a
-/// touched-up batch result is kept as that image's result.
-#[tauri::command]
-fn keep_touchup(path: String) {
-    if let Ok(mut files) = TOUCHUP_FILES.lock() {
-        let keep = PathBuf::from(path);
-        files.retain(|file| file != &keep);
-    }
-}
-
-/// Makes a small preview of a finished cutout (a PNG with transparency, up to
-/// `size` pixels on the long edge) for the batch contact sheet. Returns the
-/// preview's file path.
-#[tauri::command]
-fn generate_result_thumbnail(
-    app: tauri::AppHandle,
-    path: String,
-    size: u32,
-) -> Result<String, AppError> {
-    let size = size.clamp(64, 512);
-    let thumb = image::open(&path)
-        .map_err(|e| AppError::DecodeFailed(format!("result image: {e}")))?
-        .thumbnail(size, size)
-        .to_rgba8();
-
-    let dir = thumbs_dir(&app)?;
-    let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let thumb_path = dir.join(format!("sheet-{}-{n}.png", std::process::id()));
-    DynamicImage::ImageRgba8(thumb)
-        .save_with_format(&thumb_path, image::ImageFormat::Png)
-        .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-
-    Ok(thumb_path.display().to_string())
-}
-
 /// Renders the cutout exactly as it would be exported (with the chosen
 /// background, edges, size and shadow) as a PNG and returns the raw bytes,
 /// for the Copy button. Sent back as raw bytes rather than a JSON number
@@ -1567,8 +1336,8 @@ fn save_pasted_image(
 ) -> Result<String, AppError> {
     let bytes = extract_pasted_image_bytes(request.body())?;
 
-    let dir = results_dir(&app)?.join("pasted");
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let dir = portable::ensure_data_dir_exists(&results_dir(&app)?.join("pasted"))
+        .map_err(AppError::Io)?;
 
     let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = dir.join(format!("paste-{n}.png"));
@@ -1577,110 +1346,26 @@ fn save_pasted_image(
     Ok(path.display().to_string())
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BatchExportItem {
-    source_path: String,
-    result_path: String,
-}
-
-/// Builds an exported file's name (without its extension) from the user's
-/// pattern: `{name}` is the original file name and `{n}` the number of the
-/// image in the batch. Characters Windows doesn't allow are dropped.
-fn expand_filename_template(template: &str, name: &str, n: usize, total: usize) -> String {
-    let template = if template.trim().is_empty() {
-        "{name}-cutout"
-    } else {
-        template.trim()
-    };
-    let width = total.to_string().len().max(2);
-    let number = format!("{n:0width$}");
-    let text = template.replace("{name}", name).replace("{n}", &number);
-    let clean: String = text
-        .chars()
-        .filter(|c| {
-            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-        })
-        .collect();
-    let clean = clean.trim().trim_end_matches(|c: char| c == '.' || c == ' ');
-    if clean.is_empty() {
-        format!("{name}-cutout")
-    } else {
-        clean.to_string()
-    }
-}
-
-/// Copies every successful batch result into `destination_dir`, naming each
-/// file after its original source image (e.g. `photo.jpg` ->
-/// `photo-cutout.png`) so exported files stay recognizable without the
-/// caller needing to track a mapping themselves. Continues past individual
-/// copy failures (e.g. a locked file) rather than aborting the whole export,
-/// consistent with the batch-processing step's own skip-and-continue design.
-#[tauri::command]
-async fn export_batch(
-    items: Vec<BatchExportItem>,
-    destination_dir: String,
-    format: Option<String>,
-    background: Option<String>,
-    background_image: Option<String>,
-    effects: Option<image_ops::Effects>,
-    filename_template: Option<String>,
-) -> Result<Vec<String>, AppError> {
-    let format = image_ops::ExportFormat::from_key(format.as_deref());
-    let color = background.as_deref().and_then(image_ops::parse_hex_color);
-    let fx = effects.unwrap_or_default();
-    let ext = format.extension();
-    let template = filename_template.unwrap_or_default();
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let dest_dir = PathBuf::from(&destination_dir);
-        std::fs::create_dir_all(&dest_dir).map_err(|e| AppError::Io(e.to_string()))?;
-
-        // Decoded once and reused for every image in the batch.
-        let backdrop = load_backdrop_image(background_image.as_deref())?;
-        let mut failures = Vec::new();
-
-        let total = items.len();
-        for (index, item) in items.into_iter().enumerate() {
-            let base_name = PathBuf::from(&item.source_path)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "cutout".to_string());
-
-            let stem = expand_filename_template(&template, &base_name, index + 1, total);
-            let mut target = dest_dir.join(format!("{stem}.{ext}"));
-            // Avoid overwriting if two source files share a name (e.g. two
-            // different folders both containing "photo.jpg" selected together).
-            let mut suffix = 1;
-            while target.exists() {
-                target = dest_dir.join(format!("{stem}-{suffix}.{ext}"));
-                suffix += 1;
-            }
-
-            // A blurred background is made from each image's own original.
-            let blur_source = load_blur_source(Some(item.source_path.as_str()), &fx).unwrap_or(None);
-            let render = image_ops::ExportRender {
-                format,
-                color,
-                image: backdrop.as_ref(),
-                fx: fx.clone(),
-                blur_source: blur_source.as_ref(),
-            };
-
-            if let Err(e) = image_ops::export_cutout(&item.result_path, &target, &render) {
-                eprintln!("[batch export] failed for {}: {e}", item.source_path);
-                failures.push(item.source_path);
-            }
-        }
-
-        Ok(failures)
-    })
-    .await
-    .map_err(|e| AppError::Io(format!("export task panicked: {e}")))?
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Hard rule: never fall back to %TEMP% or %APPDATA%. If the portable
+    // folder is read-only, tell the user cleanly and exit before writing.
+    if let Err(msg) = portable::ensure_writable_data_dir() {
+        cpucheck::show_error_dialog("PhotoCraft Cutout folder is read-only", &msg);
+        std::process::exit(1);
+    }
+
+    // Belt-and-suspenders containment so WebView2 / WebKit caches stay inside
+    // `<app_dir>/data/webview` without touching `XDG_CONFIG_HOME` (needed to
+    // detect PhotoCraft's config directory on Linux).
+    let wv_dir = portable::webview_dir();
+    #[cfg(windows)]
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv_dir);
+    #[cfg(target_os = "linux")]
+    if let Ok(cache_dir) = portable::ensure_data_dir_exists(&wv_dir.join("cache")) {
+        std::env::set_var("XDG_CACHE_HOME", cache_dir);
+    }
+
     portable::cleanup_session_cache();
     memstat::reset_log();
     memstat::log_line(&format!(
@@ -1710,8 +1395,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(ImageCache(Mutex::new(None)))
         .setup(|app| {
-            // Allow Tauri's asset protocol to serve cached results, thumbnails,
-            // and theme images from the portable folder on any drive/path.
+            // Allow Tauri's asset protocol to serve cached results and theme
+            // images from the portable folder on any drive/path.
             let scope = app.asset_protocol_scope();
             let _ = scope.allow_directory(portable::app_dir(), true);
             let _ = scope.allow_directory(portable::data_dir(), true);
@@ -1757,21 +1442,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_image,
             remove_background,
-            remove_background_batch,
-            scan_folder_for_images,
             list_available_models,
-            generate_thumbnail,
             generate_preview,
             cancel_processing,
             export_png,
-            export_batch,
             preview_cutout,
             save_pasted_image,
             apply_touchup,
             refine_cutout,
             clear_touchups,
-            keep_touchup,
-            generate_result_thumbnail,
             erase_objects,
             clear_erased,
             render_cutout_png,
@@ -1796,6 +1475,7 @@ pub fn run() {
             photocraft::photocraft_set_config,
             photocraft::photocraft_launch,
             photocraft::photocraft_install_plugins,
+            photocraft::photocraft_uninstall_plugins,
             photocraft::photocraft_pull_layer,
             photocraft::photocraft_apply_result,
             photocraft::photocraft_quick_remove

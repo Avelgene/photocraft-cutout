@@ -39,8 +39,7 @@ fn image_extension(name: &str) -> Option<String> {
 
 /// A new, unique file path inside the theme images folder (creating the folder lazily on first write).
 fn new_image_path(app: &tauri::AppHandle, ext: &str) -> Result<PathBuf, AppError> {
-    let dir = images_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let dir = crate::portable::ensure_data_dir_exists(&images_dir(app)?).map_err(AppError::Io)?;
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())

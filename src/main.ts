@@ -34,32 +34,14 @@ interface ModelAvailability {
   name?: string | null; // display name, set for models the user imported
 }
 
-type BatchItemResult =
-  | {
-      status: "success";
-      sourcePath: string;
-      resultPath: string;
-      width: number;
-      height: number;
-      elapsedMs: number;
-    }
-  | {
-      status: "failed";
-      sourcePath: string;
-      error: string;
-    };
-
 // ---------- DOM references ----------
 
 const appTopbar = document.getElementById("appTopbar") as HTMLElement;
 const workspaceToolbar = document.getElementById("workspaceToolbar") as HTMLElement;
-const batchToolbar = document.getElementById("batchToolbar") as HTMLElement;
 
 const dropzone = document.getElementById("dropzone") as HTMLElement;
 const fileInput = document.getElementById("fileInput") as HTMLInputElement;
 const browseBtn = document.getElementById("browseBtn") as HTMLButtonElement;
-const browseMultipleBtn = document.getElementById("browseMultipleBtn") as HTMLButtonElement;
-const browseFolderBtn = document.getElementById("browseFolderBtn") as HTMLButtonElement;
 
 const workspace = document.getElementById("workspace") as HTMLElement;
 const fileNameEl = document.getElementById("fileName") as HTMLElement;
@@ -78,29 +60,19 @@ const statusText = document.getElementById("statusText") as HTMLElement;
 const exportBtn = document.getElementById("exportBtn") as HTMLButtonElement;
 const toast = document.getElementById("toast") as HTMLElement;
 
-const batchWorkspace = document.getElementById("batchWorkspace") as HTMLElement;
-const batchSummary = document.getElementById("batchSummary") as HTMLElement;
-const batchList = document.getElementById("batchList") as HTMLElement;
-const batchBackBtn = document.getElementById("batchBackBtn") as HTMLButtonElement;
-const batchStartBtn = document.getElementById("batchStartBtn") as HTMLButtonElement;
-const batchCancelBtn = document.getElementById("batchCancelBtn") as HTMLButtonElement;
-const batchStatusText = document.getElementById("batchStatusText") as HTMLElement;
-const batchExportBtn = document.getElementById("batchExportBtn") as HTMLButtonElement;
-const batchTools = document.getElementById("batchTools") as HTMLElement;
-const batchViewToggle = document.getElementById("batchViewToggle") as HTMLElement;
-const sheetOptions = document.getElementById("sheetOptions") as HTMLElement;
-const sheetBgToggle = document.getElementById("sheetBgToggle") as HTMLElement;
-const sheetFlagCount = document.getElementById("sheetFlagCount") as HTMLElement;
-const sheetFixBtn = document.getElementById("sheetFixBtn") as HTMLButtonElement;
-const batchSheet = document.getElementById("batchSheet") as HTMLElement;
-
 const settingsBtn = document.getElementById("settingsBtn") as HTMLButtonElement;
 const settingsOverlay = document.getElementById("settingsOverlay") as HTMLElement;
 const settingsCloseBtn = document.getElementById("settingsCloseBtn") as HTMLButtonElement;
 const themeToggle = document.getElementById("themeToggle") as HTMLElement;
+const alwaysReplaceCheck = document.getElementById("alwaysReplaceCheck") as HTMLInputElement;
+
+const replaceConfirmOverlay = document.getElementById("replaceConfirmOverlay") as HTMLElement;
+const replaceConfirmDesc = document.getElementById("replaceConfirmDesc") as HTMLElement;
+const replaceAlwaysCheck = document.getElementById("replaceAlwaysCheck") as HTMLInputElement;
+const replaceCancelBtn = document.getElementById("replaceCancelBtn") as HTMLButtonElement;
+const replaceConfirmBtn = document.getElementById("replaceConfirmBtn") as HTMLButtonElement;
 
 const modelSelect = document.getElementById("modelSelect") as HTMLSelectElement;
-const batchModelSelect = document.getElementById("batchModelSelect") as HTMLSelectElement;
 
 const originalFrame = document.getElementById("originalFrame") as HTMLElement;
 const resultFrame = document.getElementById("resultFrame") as HTMLElement;
@@ -115,15 +87,71 @@ let currentImageWidth = 0;
 let currentImageHeight = 0;
 let currentResultPath: string | null = null;
 let hasCutoutResult = false; // true after Remove Background; false when Result holds an erased RGB photo
+let preEraseCutoutPath: string | null = null; // cutout preserved so undoing Erase restores it
 let currentSourceName: string | null = null; // the user's own photo, which names the exported files
 let isProcessing = false;
 
-function setScreenView(view: "dropzone" | "workspace" | "batch") {
+const ALWAYS_REPLACE_STORAGE_KEY = "cutout-always-replace";
+let alwaysReplaceImage = (() => {
+  try {
+    return window.localStorage.getItem(ALWAYS_REPLACE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+})();
+alwaysReplaceCheck.checked = alwaysReplaceImage;
+
+function setAlwaysReplaceImage(next: boolean) {
+  alwaysReplaceImage = next;
+  alwaysReplaceCheck.checked = next;
+  replaceAlwaysCheck.checked = next;
+  try {
+    window.localStorage.setItem(ALWAYS_REPLACE_STORAGE_KEY, next ? "true" : "false");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+alwaysReplaceCheck.addEventListener("change", () => {
+  setAlwaysReplaceImage(alwaysReplaceCheck.checked);
+});
+
+let pendingReplaceAction: (() => Promise<void> | void) | null = null;
+
+function closeReplaceConfirmModal() {
+  pendingReplaceAction = null;
+  replaceConfirmOverlay.classList.add("hidden");
+}
+
+function requestReplaceCurrentImage(incomingLabel: string, onConfirm: () => Promise<void> | void) {
+  if (!currentImagePath || alwaysReplaceImage) {
+    void onConfirm();
+    return;
+  }
+  pendingReplaceAction = onConfirm;
+  replaceConfirmDesc.textContent = `Load ${incomingLabel}? This will replace the current image and any unsaved edits.`;
+  replaceAlwaysCheck.checked = alwaysReplaceImage;
+  replaceConfirmOverlay.classList.remove("hidden");
+  replaceConfirmBtn.focus();
+}
+
+replaceCancelBtn.addEventListener("click", closeReplaceConfirmModal);
+replaceConfirmBtn.addEventListener("click", () => {
+  if (replaceAlwaysCheck.checked !== alwaysReplaceImage) {
+    setAlwaysReplaceImage(replaceAlwaysCheck.checked);
+  }
+  const action = pendingReplaceAction;
+  closeReplaceConfirmModal();
+  if (action) void action();
+});
+replaceConfirmOverlay.addEventListener("click", (e) => {
+  if (e.target === replaceConfirmOverlay) closeReplaceConfirmModal();
+});
+
+function setScreenView(view: "dropzone" | "workspace") {
   dropzone.classList.toggle("hidden", view !== "dropzone");
   workspace.classList.toggle("hidden", view !== "workspace");
-  batchWorkspace.classList.toggle("hidden", view !== "batch");
   workspaceToolbar.classList.toggle("hidden", view !== "workspace");
-  batchToolbar.classList.toggle("hidden", view !== "batch");
   appTopbar.classList.toggle("is-dropzone", view === "dropzone");
 }
 setScreenView("dropzone");
@@ -132,28 +160,6 @@ setScreenView("dropzone");
 // repeated exports default to the same place instead of always opening
 // wherever the OS's save dialog last happened to be.
 let lastExportDir: string | null = null;
-
-interface BatchItem {
-  sourcePath: string;
-  fileName: string;
-  status: "pending" | "processing" | "done" | "failed";
-  resultPath?: string;
-  error?: string;
-  thumbPath?: string;
-  sheetThumb?: string; // preview of the finished cutout, for the contact sheet
-}
-
-/** The batch images being touched up one after another from the contact sheet. */
-interface BatchTouchup {
-  queue: BatchItem[]; // still to do after the current one
-  current: BatchItem;
-}
-
-let batchItems: BatchItem[] = [];
-let isBatchProcessing = false;
-const flaggedPaths = new Set<string>(); // batch images flagged on the contact sheet
-let sheetBg: "checker" | "light" | "dark" = "checker";
-let batchTouchup: BatchTouchup | null = null;
 
 const SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "gif"];
 
@@ -181,6 +187,24 @@ function resetZoomIfReady() {
   if (typeof resetZoom === "function") resetZoom();
 }
 
+function isBlockingModalOpen(): boolean {
+  return (
+    !replaceConfirmOverlay.classList.contains("hidden") ||
+    !settingsOverlay.classList.contains("hidden") ||
+    (typeof welcomeOverlay !== "undefined" && !welcomeOverlay.classList.contains("hidden")) ||
+    (typeof exportOverlay !== "undefined" && !exportOverlay.classList.contains("hidden"))
+  );
+}
+
+function isAnyTaskBusy(): boolean {
+  return (
+    isProcessing ||
+    (typeof touchupBusy !== "undefined" && touchupBusy) ||
+    (typeof eraseBusy !== "undefined" && eraseBusy) ||
+    (typeof pcBusy !== "undefined" && pcBusy)
+  );
+}
+
 function extOf(path: string): string {
   const dot = path.lastIndexOf(".");
   return dot === -1 ? "" : path.slice(dot + 1).toLowerCase();
@@ -193,30 +217,42 @@ function sourceStem(): string {
 
 /**
  * Builds an exported file's name (without the extension) from the user's
- * pattern: {name} is the original file name, {n} the number in a batch.
- * Matches the backend's expand_filename_template.
+ * pattern: {name} is the original file name. Legacy {n} tokens from older
+ * presets are stripped cleanly so they never appear literally in filenames.
  */
-function expandFileTemplate(template: string, name: string, n: number, total: number): string {
+function expandFileTemplate(template: string, name: string): string {
   const pattern = template.trim() || DEFAULT_FILE_TEMPLATE;
-  const width = Math.max(2, String(total).length);
-  const text = pattern.split("{name}").join(name).split("{n}").join(String(n).padStart(width, "0"));
+  const text = pattern
+    .split("{name}")
+    .join(name)
+    .replace(/[-_\s]*\{n\}[-_\s]*/g, (m) => (m.startsWith("-") && m.endsWith("-") ? "-" : ""));
   const clean = text
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
     .trim()
-    .replace(/[. ]+$/, "");
+    .replace(/[-_.\s]+$/, "");
   return clean || `${name}-cutout`;
+}
+
+function resetImageOrientation() {
+  if (typeof exportOptions === "undefined") return;
+  exportOptions.flipH = false;
+  exportOptions.flipV = false;
+  exportOptions.rotate = 0;
 }
 
 function resetWorkspace() {
   resetZoomIfReady();
   closeExportModal();
+  closeReplaceConfirmModal();
   currentImagePath = null;
   currentImageWidth = 0;
   currentImageHeight = 0;
   currentResultPath = null;
   hasCutoutResult = false;
+  preEraseCutoutPath = null;
   currentSourceName = null;
   isProcessing = false;
+  resetImageOrientation();
   if (eraseActive) endErase();
   eraseHistory = [];
   void invoke("clear_erased").catch(() => {});
@@ -234,34 +270,11 @@ function resetWorkspace() {
   removeBgBtn.classList.remove("hidden");
   removeBgBtn.textContent = "Remove Background";
   cancelBtn.classList.add("hidden");
+  if (typeof eraseBtn !== "undefined") eraseBtn.disabled = false;
   setStatus("");
+  if (typeof updateExportUi === "function") updateExportUi();
 
   setScreenView("dropzone");
-}
-
-function resetBatchWorkspace() {
-  closeExportModal();
-  batchItems = [];
-  batchTouchup = null;
-  flaggedPaths.clear();
-  batchSheet.innerHTML = "";
-  setBatchView("list");
-  updateBatchTools();
-  isBatchProcessing = false;
-  batchList.innerHTML = "";
-  batchExportBtn.disabled = true;
-  batchStartBtn.disabled = false;
-  batchStartBtn.classList.remove("hidden");
-  batchCancelBtn.classList.add("hidden");
-  setBatchStatus("");
-
-  setScreenView("dropzone");
-}
-
-function setBatchStatus(message: string, kind: "" | "error" | "success" = "") {
-  batchStatusText.textContent = message;
-  batchStatusText.classList.remove("error", "success");
-  if (kind) batchStatusText.classList.add(kind);
 }
 
 async function loadImageFromPath(path: string) {
@@ -283,10 +296,12 @@ async function loadImageFromPath(path: string) {
     syncPhotoCraftEditContext();
     if (eraseActive) endErase();
     eraseHistory = [];
+    preEraseCutoutPath = null;
     void invoke("clear_erased").catch(() => {});
 
     currentResultPath = null;
     hasCutoutResult = false;
+    resetImageOrientation();
     resultImg.src = "";
     resetZoomIfReady();
 
@@ -312,6 +327,7 @@ async function loadImageFromPath(path: string) {
 
     setResultActionsEnabled(false);
     removeBgBtn.disabled = false;
+    if (typeof eraseBtn !== "undefined") eraseBtn.disabled = false;
     setStatus("");
     updateExportUi();
 
@@ -329,255 +345,9 @@ function readableError(err: unknown): string {
   return "Something went wrong. Check the logs for details.";
 }
 
-// ---------- Batch mode ----------
-
 function fileNameOf(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
-
-function loadBatchFromPaths(paths: string[]) {
-  const supported = paths.filter((p) => SUPPORTED_EXTENSIONS.includes(extOf(p)));
-  const skipped = paths.length - supported.length;
-
-  if (supported.length === 0) {
-    showToast("No supported images found (PNG, JPG, or WebP).", true);
-    return;
-  }
-
-  batchItems = supported.map((p) => ({
-    sourcePath: p,
-    fileName: fileNameOf(p),
-    status: "pending",
-  }));
-
-  renderBatchList();
-  flaggedPaths.clear();
-  batchTouchup = null;
-  setBatchView("list");
-  updateBatchTools();
-  void loadBatchThumbnails();
-  batchSummary.textContent = `${supported.length} image${supported.length === 1 ? "" : "s"} selected`;
-  if (skipped > 0) {
-    showToast(`Skipped ${skipped} unsupported file${skipped === 1 ? "" : "s"}.`);
-  }
-
-  batchExportBtn.disabled = true;
-  batchStartBtn.disabled = false;
-  setBatchStatus("");
-
-  setScreenView("batch");
-}
-
-// Thumbnails are generated one at a time, after the list already renders, so
-// a large batch shows its filenames immediately rather than waiting on every
-// thumbnail to finish decoding first. Each arrival updates just its own row.
-async function loadBatchThumbnails() {
-  const items = batchItems;
-  for (const item of items) {
-    if (batchItems !== items) return; // a new batch replaced this one
-    try {
-      const thumbPath = await invoke<string>("generate_thumbnail", { path: item.sourcePath });
-      if (batchItems !== items) return;
-      item.thumbPath = thumbPath;
-      const row = batchList.querySelector<HTMLElement>(`[data-path="${CSS.escape(item.sourcePath)}"]`);
-      const img = row?.querySelector<HTMLImageElement>(".batch-row-thumb");
-      if (img) img.src = convertFileSrc(thumbPath);
-    } catch (err) {
-      console.warn("thumbnail generation failed for", item.sourcePath, err);
-    }
-  }
-}
-
-function renderBatchList() {
-  batchList.innerHTML = "";
-  for (const item of batchItems) {
-    const row = document.createElement("div");
-    row.className = "batch-row";
-    row.dataset.path = item.sourcePath;
-
-    const thumb = document.createElement("img");
-    thumb.className = "batch-row-thumb";
-    thumb.alt = "";
-    if (item.thumbPath) thumb.src = convertFileSrc(item.thumbPath);
-
-    const icon = document.createElement("span");
-    icon.className = `batch-row-icon batch-row-icon-${item.status}`;
-    icon.textContent =
-      item.status === "done" ? "✓" : item.status === "failed" ? "!" : item.status === "processing" ? "" : "";
-
-    const name = document.createElement("span");
-    name.className = "batch-row-name";
-    name.textContent = item.fileName;
-
-    const detail = document.createElement("span");
-    detail.className = "batch-row-detail";
-    detail.textContent =
-      item.status === "failed"
-        ? item.error ?? "Failed"
-        : item.status === "processing"
-          ? "Processing…"
-          : item.status === "done"
-            ? "Done"
-            : "Pending";
-
-    row.append(thumb, icon, name, detail);
-    batchList.appendChild(row);
-  }
-}
-
-function updateBatchRow(sourcePath: string) {
-  const item = batchItems.find((i) => i.sourcePath === sourcePath);
-  const row = batchList.querySelector<HTMLElement>(`[data-path="${CSS.escape(sourcePath)}"]`);
-  if (!item || !row) return;
-
-  row.querySelector(".batch-row-icon")!.className = `batch-row-icon batch-row-icon-${item.status}`;
-  row.querySelector(".batch-row-icon")!.textContent =
-    item.status === "done" ? "✓" : item.status === "failed" ? "!" : "";
-  row.querySelector(".batch-row-detail")!.textContent =
-    item.status === "failed"
-      ? item.error ?? "Failed"
-      : item.status === "processing"
-        ? "Processing…"
-        : item.status === "done"
-          ? "Done"
-          : "Pending";
-}
-
-// Listens for per-file progress events emitted from Rust during a batch run,
-// updating that file's row live instead of waiting for the whole batch to
-// finish before showing anything.
-listen<BatchItemResult>("batch-progress", (event) => {
-  const payload = event.payload;
-  const item = batchItems.find((i) => i.sourcePath === payload.sourcePath);
-  if (!item) return;
-
-  if (payload.status === "success") {
-    item.status = "done";
-    item.resultPath = payload.resultPath;
-  } else {
-    item.status = "failed";
-    item.error = payload.error;
-  }
-  updateBatchRow(payload.sourcePath);
-
-  const done = batchItems.filter((i) => i.status === "done" || i.status === "failed").length;
-  setBatchStatus(`Processing ${done} of ${batchItems.length}…`);
-});
-
-batchStartBtn.addEventListener("click", async () => {
-  if (isBatchProcessing || batchItems.length === 0) return;
-  warnIfHeavyModel(batchModelSelect.value);
-
-  isBatchProcessing = true;
-  flaggedPaths.clear();
-  setBatchView("list");
-  updateBatchTools();
-  batchStartBtn.disabled = true;
-  batchStartBtn.classList.add("hidden");
-  batchCancelBtn.classList.remove("hidden");
-  batchExportBtn.disabled = true;
-  batchItems.forEach((i) => (i.status = "pending"));
-  renderBatchList();
-  setBatchStatus(`Processing 0 of ${batchItems.length}…`);
-
-  try {
-    const results = await invoke<BatchItemResult[]>("remove_background_batch", {
-      paths: batchItems.map((i) => i.sourcePath),
-      model: batchModelSelect.value || null,
-    });
-
-    const succeeded = batchItems.filter((i) => i.status === "done").length;
-    const failed = batchItems.filter((i) => i.status === "failed").length;
-    // A cancelled batch stops Rust-side with `break`, so fewer results come
-    // back than items were submitted — no exception is thrown for this case
-    // (cancelling isn't an error), so detect it by the count mismatch
-    // instead, matching the status wording used in the single-image flow.
-    const wasCancelled = results.length < batchItems.length;
-
-    if (wasCancelled) {
-      setBatchStatus(`Cancelled after ${succeeded + failed} of ${batchItems.length}.`);
-    } else {
-      setBatchStatus(
-        failed > 0 ? `Done — ${succeeded} succeeded, ${failed} failed.` : `Done — all ${succeeded} succeeded.`,
-        failed > 0 ? "error" : "success",
-      );
-    }
-    batchExportBtn.disabled = succeeded === 0;
-  } catch (err) {
-    console.error("remove_background_batch failed:", err);
-    showToast(readableError(err), true);
-    setBatchStatus("Batch processing failed.", "error");
-  } finally {
-    isBatchProcessing = false;
-    batchStartBtn.disabled = false;
-    batchStartBtn.classList.remove("hidden");
-    batchCancelBtn.classList.add("hidden");
-    updateBatchTools();
-  }
-});
-
-batchCancelBtn.addEventListener("click", async () => {
-  batchCancelBtn.disabled = true;
-  setBatchStatus("Cancelling after the current image…");
-  try {
-    await invoke("cancel_processing");
-  } catch (err) {
-    console.error("cancel_processing failed:", err);
-  } finally {
-    batchCancelBtn.disabled = false;
-  }
-});
-
-batchBackBtn.addEventListener("click", () => {
-  resetBatchWorkspace();
-});
-
-batchExportBtn.addEventListener("click", async () => {
-  const succeededItems = batchItems.filter(
-    (i): i is BatchItem & { resultPath: string } => i.status === "done" && !!i.resultPath,
-  );
-  if (succeededItems.length === 0) return;
-
-  try {
-    const destinationDir = await open({
-      directory: true,
-      multiple: false,
-      defaultPath: lastExportDir ?? undefined,
-      title: "Choose a folder for exported images",
-    });
-    if (!destinationDir || typeof destinationDir !== "string") return;
-
-    lastExportDir = destinationDir;
-    setBatchStatus("Exporting…");
-
-    const failures = await invoke<string[]>("export_batch", {
-      items: succeededItems.map((i) => ({ sourcePath: i.sourcePath, resultPath: i.resultPath })),
-      destinationDir,
-      format: exportOptions.format,
-      background: effectiveBackground(),
-      backgroundImage: effectiveBackgroundImage(),
-      filenameTemplate: exportOptions.fileName,
-      ...effectParams(),
-    });
-
-    if (failures.length === 0) {
-      setBatchStatus(`Exported ${succeededItems.length} image${succeededItems.length === 1 ? "" : "s"}.`, "success");
-      showToast("Export complete.");
-    } else {
-      setBatchStatus(`Exported with ${failures.length} failure${failures.length === 1 ? "" : "s"}.`, "error");
-    }
-
-    try {
-      await revealItemInDir(destinationDir);
-    } catch (revealErr) {
-      console.warn("Could not reveal export folder:", revealErr);
-    }
-  } catch (err) {
-    console.error("export_batch failed:", err);
-    showToast(readableError(err), true);
-    setBatchStatus("Export failed.", "error");
-  }
-});
 
 // ---------- Drag & drop (browser-level, for visual feedback) ----------
 
@@ -610,23 +380,36 @@ dropzone.addEventListener("drop", (e) => {
 
 getCurrentWebview().onDragDropEvent((event) => {
   if (event.payload.type === "over") {
-    dropzone.classList.add("drag-over");
+    if (!isBlockingModalOpen() && !isAnyTaskBusy()) {
+      dropzone.classList.add("drag-over");
+    }
   } else if (event.payload.type === "drop") {
     dropzone.classList.remove("drag-over");
+    if (isBlockingModalOpen() || isAnyTaskBusy()) return;
+
     const paths = event.payload.paths;
     if (!paths || paths.length === 0) return;
 
-    if (paths.length === 1) {
-      loadImageFromPath(paths[0]);
-    } else {
-      loadBatchFromPaths(paths);
+    const supported = paths.filter((p) => SUPPORTED_EXTENSIONS.includes(extOf(p)));
+    if (supported.length === 0) {
+      showToast("Drop a single supported image file (PNG, JPG, WebP, BMP, TIFF, or GIF).", true);
+      return;
     }
+
+    const picked = supported[0];
+    const extraSkipped = paths.length > 1;
+    requestReplaceCurrentImage(`"${fileNameOf(picked)}"`, async () => {
+      await loadImageFromPath(picked);
+      if (extraSkipped) {
+        showToast(`Opened "${fileNameOf(picked)}" (single-image mode).`);
+      }
+    });
   } else {
     dropzone.classList.remove("drag-over");
   }
 });
 
-// ---------- Browse buttons ----------
+// ---------- Open image button ----------
 
 browseBtn.addEventListener("click", async () => {
   try {
@@ -643,43 +426,6 @@ browseBtn.addEventListener("click", async () => {
   }
 });
 
-browseMultipleBtn.addEventListener("click", async () => {
-  try {
-    const selected = await open({
-      multiple: true,
-      filters: [{ name: "Images", extensions: SUPPORTED_EXTENSIONS }],
-    });
-    if (Array.isArray(selected) && selected.length > 0) {
-      if (selected.length === 1) {
-        await loadImageFromPath(selected[0]);
-      } else {
-        loadBatchFromPaths(selected);
-      }
-    }
-  } catch (err) {
-    console.error("open dialog failed:", err);
-    showToast(readableError(err), true);
-  }
-});
-
-browseFolderBtn.addEventListener("click", async () => {
-  try {
-    const selected = await open({ directory: true, multiple: false });
-    if (typeof selected !== "string") return;
-
-    setBatchStatus("Scanning folder…");
-    const paths = await invoke<string[]>("scan_folder_for_images", { folderPath: selected });
-    if (paths.length === 0) {
-      showToast("No supported images found in that folder.", true);
-      return;
-    }
-    loadBatchFromPaths(paths);
-  } catch (err) {
-    console.error("folder scan failed:", err);
-    showToast(readableError(err), true);
-  }
-});
-
 // Fallback hidden <input type=file> is kept for environments where the dialog
 // plugin isn't available; browseBtn primarily drives the dialog plugin above.
 fileInput.addEventListener("change", () => {
@@ -690,13 +436,6 @@ fileInput.addEventListener("change", () => {
 // ---------- New image ----------
 
 imageBackBtn.addEventListener("click", () => {
-  // While touching up batch images from the contact sheet, Back returns to the batch.
-  if (batchTouchup) {
-    batchTouchup.queue = [];
-    if (touchupActive) void finishTouchup();
-    else void returnToBatch();
-    return;
-  }
   resetWorkspace();
 });
 
@@ -704,6 +443,7 @@ imageBackBtn.addEventListener("click", () => {
 
 removeBgBtn.addEventListener("click", async () => {
   if (!currentImagePath || isProcessing) return;
+  if (touchupActive) endTouchup();
   if (eraseActive) endErase();
   warnIfHeavyModel(modelSelect.value);
 
@@ -711,6 +451,7 @@ removeBgBtn.addEventListener("click", async () => {
   removeBgBtn.disabled = true;
   removeBgBtn.classList.add("hidden");
   cancelBtn.classList.remove("hidden");
+  eraseBtn.disabled = true;
   setResultActionsEnabled(false);
   resultPlaceholder.classList.add("hidden");
   resultImg.classList.add("hidden");
@@ -728,6 +469,7 @@ removeBgBtn.addEventListener("click", async () => {
 
     currentResultPath = result.resultPath;
     hasCutoutResult = true;
+    preEraseCutoutPath = null;
     const src = convertFileSrc(result.resultPath);
     resultImg.src = src.startsWith("data:") ? src : `${src}?t=${Date.now()}`;
     resultImg.classList.remove("hidden");
@@ -755,6 +497,7 @@ removeBgBtn.addEventListener("click", async () => {
     removeBgBtn.disabled = false;
     removeBgBtn.classList.remove("hidden");
     cancelBtn.classList.add("hidden");
+    eraseBtn.disabled = false;
     processingOverlay.classList.add("hidden");
     void start;
   }
@@ -801,9 +544,10 @@ interface ExportOptions {
   blurBg: number; // blurred-photo background strength, 5 to 100
   scaleMode: "percent" | "dimensions";
   scalePercent: number; // 10-400, default 100
+  scaleAxis: "w" | "h"; // which pixel axis the user explicitly entered
   scaleWidth: number | null; // explicit target width in pixels (aspect-ratio locked)
   scaleHeight: number | null; // explicit target height in pixels (aspect-ratio locked)
-  fileName: string; // pattern for exported file names: {name} = original name, {n} = number in a batch
+  fileName: string; // pattern for exported file names: {name} = original name
 }
 
 interface Hsv {
@@ -874,8 +618,6 @@ const presetSaveBtn = document.getElementById("presetSaveBtn") as HTMLButtonElem
 const presetDeleteBtn = document.getElementById("presetDeleteBtn") as HTMLButtonElement;
 const presetMenuBtn = document.getElementById("presetMenuBtn") as HTMLButtonElement;
 const presetDropup = document.getElementById("presetDropup") as HTMLElement;
-const batchPresetMenuBtn = document.getElementById("batchPresetMenuBtn") as HTMLButtonElement;
-const batchPresetDropup = document.getElementById("batchPresetDropup") as HTMLElement;
 const eyedropperBtn = document.getElementById("eyedropperBtn") as HTMLButtonElement;
 const compareBtn = document.getElementById("compareBtn") as HTMLButtonElement;
 const compareImg = document.getElementById("compareImg") as HTMLImageElement;
@@ -896,7 +638,6 @@ const brushSizeVal = document.getElementById("brushSizeVal") as HTMLElement;
 const touchupUndoBtn = document.getElementById("touchupUndoBtn") as HTMLButtonElement;
 const touchupRedoBtn = document.getElementById("touchupRedoBtn") as HTMLButtonElement;
 const touchupCloseBtn = document.getElementById("touchupCloseBtn") as HTMLButtonElement;
-const refineNextFlaggedBtn = document.getElementById("refineNextFlaggedBtn") as HTMLButtonElement;
 const refineCanvas = document.getElementById("refineCanvas") as HTMLCanvasElement;
 const refineDropCanvas = document.getElementById("refineDropCanvas") as HTMLCanvasElement;
 const refineEngineToggle = document.getElementById("refineEngineToggle") as HTMLElement;
@@ -989,6 +730,7 @@ function defaultExportOptions(): ExportOptions {
     blurBg: 50,
     scaleMode: "percent",
     scalePercent: 100,
+    scaleAxis: "w",
     scaleWidth: null,
     scaleHeight: null,
     fileName: DEFAULT_FILE_TEMPLATE,
@@ -1007,6 +749,8 @@ function normalizeExportOptions(parsed: any): ExportOptions {
     typeof parsed.scaleHeight === "number" && Number.isFinite(parsed.scaleHeight) && parsed.scaleHeight >= 1
       ? Math.min(12000, Math.round(parsed.scaleHeight))
       : null;
+  const scaleAxis: "w" | "h" =
+    parsed.scaleAxis === "h" || (scaleWidth === null && scaleHeight !== null) ? "h" : "w";
   return {
     format: parsed.format === "jpg" || parsed.format === "webp" ? parsed.format : "png",
     bgMode:
@@ -1037,6 +781,7 @@ function normalizeExportOptions(parsed: any): ExportOptions {
     blurBg: clampInt(parsed.blurBg, 5, 100, 50),
     scaleMode: scaleMode === "dimensions" && (scaleWidth !== null || scaleHeight !== null) ? "dimensions" : "percent",
     scalePercent: clampInt(parsed.scalePercent, 10, 400, 100),
+    scaleAxis,
     scaleWidth,
     scaleHeight,
     fileName:
@@ -1050,7 +795,12 @@ function loadExportOptions(): ExportOptions {
   try {
     const raw = window.localStorage.getItem(EXPORT_STORAGE_KEY);
     if (!raw) return defaultExportOptions();
-    return normalizeExportOptions(JSON.parse(raw));
+    const opts = normalizeExportOptions(JSON.parse(raw));
+    // Per-image orientation never persists across sessions.
+    opts.flipH = false;
+    opts.flipV = false;
+    opts.rotate = 0;
+    return opts;
   } catch {
     return defaultExportOptions();
   }
@@ -1079,7 +829,9 @@ function setActivePresetName(name: string | null) {
 
 function saveExportOptions() {
   try {
-    window.localStorage.setItem(EXPORT_STORAGE_KEY, JSON.stringify(exportOptions));
+    // Save export preferences without per-image Flip/Rotate transforms.
+    const toStore: ExportOptions = { ...exportOptions, flipH: false, flipV: false, rotate: 0 };
+    window.localStorage.setItem(EXPORT_STORAGE_KEY, JSON.stringify(toStore));
   } catch (err) {
     console.warn("couldn't save export options:", err);
   }
@@ -1094,6 +846,14 @@ function currentBaseDimensions(): { w: number; h: number } | null {
   const h = currentImageHeight || originalImg.naturalHeight || 0;
   if (w <= 0 || h <= 0) return null;
   return exportOptions.rotate % 2 === 1 ? { w: h, h: w } : { w, h };
+}
+
+/** Source image to use for Blurred background (respects any Object Eraser passes). */
+function currentBlurSourcePath(): string | null {
+  if (typeof eraseHistory !== "undefined" && eraseHistory.length > 1) {
+    return eraseHistory[eraseHistory.length - 1];
+  }
+  return currentImagePath;
 }
 
 /** Compares two ExportOptions sets (ignoring per-image flip/rotate transforms). */
@@ -1119,6 +879,7 @@ function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
     a.blurBg === b.blurBg &&
     a.scaleMode === b.scaleMode &&
     a.scalePercent === b.scalePercent &&
+    a.scaleAxis === b.scaleAxis &&
     a.scaleWidth === b.scaleWidth &&
     a.scaleHeight === b.scaleHeight &&
     a.fileName === b.fileName
@@ -1128,8 +889,12 @@ function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
 /** All the look-changing settings, as the single `effects` object the backend commands take. */
 function effectParams() {
   const useDims = exportOptions.scaleMode === "dimensions";
-  const targetWidth = useDims ? exportOptions.scaleWidth : null;
-  const targetHeight = useDims && targetWidth === null ? exportOptions.scaleHeight : null;
+  const targetWidth =
+    useDims && (exportOptions.scaleAxis === "w" || exportOptions.scaleHeight === null)
+      ? exportOptions.scaleWidth
+      : null;
+  const targetHeight =
+    useDims && targetWidth === null ? exportOptions.scaleHeight : null;
   const scalePercent = !useDims && exportOptions.scalePercent !== 100 ? exportOptions.scalePercent : null;
   return {
     effects: {
@@ -1269,7 +1034,10 @@ function updateExportUi(updateHexField = true) {
   let shownW = "";
   let shownH = "";
   if (exportOptions.scaleMode === "dimensions") {
-    if (exportOptions.scaleWidth && baseDims) {
+    if (exportOptions.scaleAxis === "h" && exportOptions.scaleHeight && baseDims) {
+      shownH = String(exportOptions.scaleHeight);
+      shownW = String(Math.max(1, Math.round((exportOptions.scaleHeight * baseDims.w) / baseDims.h)));
+    } else if (exportOptions.scaleWidth && baseDims) {
       shownW = String(exportOptions.scaleWidth);
       shownH = String(Math.max(1, Math.round((exportOptions.scaleWidth * baseDims.h) / baseDims.w)));
     } else if (exportOptions.scaleHeight && baseDims) {
@@ -1287,6 +1055,10 @@ function updateExportUi(updateHexField = true) {
   if (document.activeElement !== scaleWidthInput) scaleWidthInput.value = shownW;
   if (document.activeElement !== scaleHeightInput) scaleHeightInput.value = shownH;
 
+  edgeResetBtn.disabled = exportOptions.edge === 0 && exportOptions.grow === 0 && exportOptions.defringe === 0;
+  colorAdjustResetBtn.disabled =
+    exportOptions.brightness === 0 && exportOptions.contrast === 0 && exportOptions.saturation === 0;
+
   brightnessSlider.value = String(exportOptions.brightness);
   contrastSlider.value = String(exportOptions.contrast);
   saturationSlider.value = String(exportOptions.saturation);
@@ -1299,6 +1071,17 @@ function updateExportUi(updateHexField = true) {
     exportOptions.rotate === 0
       ? "Rotate Result 90\u00b0 clockwise"
       : `Rotate Result 90\u00b0 clockwise (currently ${exportOptions.rotate * 90}\u00b0)`;
+
+  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
+  if (isTransformed && typeof compareActive !== "undefined" && compareActive) {
+    setCompare(false);
+  }
+  compareBtn.disabled = !currentResultPath || isTransformed;
+  compareBtn.title = isTransformed ? "Reset flip/rotate to compare" : "Compare Original and Result";
+
+  if (typeof syncPresetActionButtons === "function") {
+    syncPresetActionButtons();
+  }
 
   const jpgNeedsColor = exportOptions.format === "jpg" && exportOptions.bgMode === "transparent";
   const needsImage = imageMode && !exportOptions.bgImagePath;
@@ -1475,7 +1258,7 @@ async function refreshResultPreview() {
       ? path
       : await invoke<string>("preview_cutout", {
           resultPath: path,
-          originalPath: currentImagePath,
+          originalPath: currentBlurSourcePath(),
           ...effectParams(),
         });
     // A newer request or a different image has taken over since this started.
@@ -1497,31 +1280,40 @@ function scheduleResultPreview() {
 edgeSlider.addEventListener("input", () => {
   exportOptions.edge = Number(edgeSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 edgeResetBtn.addEventListener("click", () => {
   exportOptions.edge = 0;
+  exportOptions.grow = 0;
+  exportOptions.defringe = 0;
   edgeSlider.value = "0";
+  growSlider.value = "0";
+  defringeSlider.value = "0";
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 shadowSlider.addEventListener("input", () => {
   exportOptions.shadow = Number(shadowSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 growSlider.addEventListener("input", () => {
   exportOptions.grow = Number(growSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 defringeSlider.addEventListener("input", () => {
   exportOptions.defringe = Number(defringeSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
@@ -1563,18 +1355,21 @@ gradientAngle.addEventListener("input", () => {
 blurSlider.addEventListener("input", () => {
   exportOptions.blurBg = Number(blurSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 outlineSlider.addEventListener("input", () => {
   exportOptions.outline = Number(outlineSlider.value);
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
 outlineColor.addEventListener("input", () => {
   exportOptions.outlineColor = normalizeHex(outlineColor.value) ?? exportOptions.outlineColor;
   saveExportOptions();
+  updateExportUi();
   scheduleResultPreview();
 });
 
@@ -1586,6 +1381,7 @@ for (const [slider, key] of [
   slider.addEventListener("input", () => {
     exportOptions[key] = Number(slider.value);
     saveExportOptions();
+    updateExportUi();
     scheduleResultPreview();
   });
 }
@@ -1632,6 +1428,7 @@ scaleIncrementToggle.addEventListener("click", (e) => {
   if (!Number.isFinite(pct) || pct < 10 || pct > 400) return;
   exportOptions.scaleMode = "percent";
   exportOptions.scalePercent = pct;
+  exportOptions.scaleAxis = "w";
   exportOptions.scaleWidth = null;
   exportOptions.scaleHeight = null;
   saveExportOptions();
@@ -1644,6 +1441,7 @@ scaleWidthInput.addEventListener("input", () => {
   if (!raw) {
     exportOptions.scaleMode = "percent";
     exportOptions.scalePercent = 100;
+    exportOptions.scaleAxis = "w";
     exportOptions.scaleWidth = null;
     exportOptions.scaleHeight = null;
     saveExportOptions();
@@ -1657,6 +1455,7 @@ scaleWidthInput.addEventListener("input", () => {
   const base = currentBaseDimensions();
   const linkedH = base ? Math.max(1, Math.min(12000, Math.round((clampedW * base.h) / base.w))) : null;
   exportOptions.scaleMode = "dimensions";
+  exportOptions.scaleAxis = "w";
   exportOptions.scaleWidth = clampedW;
   exportOptions.scaleHeight = linkedH;
   if (linkedH !== null) scaleHeightInput.value = String(linkedH);
@@ -1670,6 +1469,7 @@ scaleHeightInput.addEventListener("input", () => {
   if (!raw) {
     exportOptions.scaleMode = "percent";
     exportOptions.scalePercent = 100;
+    exportOptions.scaleAxis = "w";
     exportOptions.scaleWidth = null;
     exportOptions.scaleHeight = null;
     saveExportOptions();
@@ -1683,6 +1483,7 @@ scaleHeightInput.addEventListener("input", () => {
   const base = currentBaseDimensions();
   const linkedW = base ? Math.max(1, Math.min(12000, Math.round((clampedH * base.w) / base.h))) : null;
   exportOptions.scaleMode = "dimensions";
+  exportOptions.scaleAxis = "h";
   exportOptions.scaleHeight = clampedH;
   exportOptions.scaleWidth = linkedW;
   if (linkedW !== null) scaleWidthInput.value = String(linkedW);
@@ -1769,9 +1570,22 @@ function applyDefaultPreset() {
   scheduleResultPreview();
 }
 
+function syncPresetActionButtons() {
+  const name = presetName.value.trim();
+  presetSaveBtn.disabled = !name || name.toLowerCase() === "default";
+  presetDeleteBtn.disabled = !presetSelect.value;
+}
+
 function applyPreset(preset: Preset) {
+  const keepFlipH = exportOptions.flipH;
+  const keepFlipV = exportOptions.flipV;
+  const keepRotate = exportOptions.rotate;
   const normalized = normalizeExportOptions(preset.options);
-  Object.assign(exportOptions, normalized);
+  Object.assign(exportOptions, normalized, {
+    flipH: keepFlipH,
+    flipV: keepFlipV,
+    rotate: keepRotate,
+  });
   setActivePresetName(preset.name);
   hsv = hexToHsv(exportOptions.color);
   saveExportOptions();
@@ -1781,13 +1595,8 @@ function applyPreset(preset: Preset) {
 }
 
 function closeAllPresetDropups() {
-  for (const [menu, btn] of [
-    [presetDropup, presetMenuBtn],
-    [batchPresetDropup, batchPresetMenuBtn],
-  ] as const) {
-    menu.classList.add("hidden");
-    btn.setAttribute("aria-expanded", "false");
-  }
+  presetDropup.classList.add("hidden");
+  presetMenuBtn.setAttribute("aria-expanded", "false");
 }
 
 function renderPresetDropup(menu: HTMLElement) {
@@ -1842,21 +1651,16 @@ function renderPresetDropup(menu: HTMLElement) {
   menu.appendChild(editBtn);
 }
 
-for (const [btn, menu] of [
-  [presetMenuBtn, presetDropup],
-  [batchPresetMenuBtn, batchPresetDropup],
-] as const) {
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const opening = menu.classList.contains("hidden");
-    closeAllPresetDropups();
-    if (opening) {
-      renderPresetDropup(menu);
-      menu.classList.remove("hidden");
-      btn.setAttribute("aria-expanded", "true");
-    }
-  });
-}
+presetMenuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const opening = presetDropup.classList.contains("hidden");
+  closeAllPresetDropups();
+  if (opening) {
+    renderPresetDropup(presetDropup);
+    presetDropup.classList.remove("hidden");
+    presetMenuBtn.setAttribute("aria-expanded", "true");
+  }
+});
 
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
@@ -1865,7 +1669,10 @@ document.addEventListener("click", (e) => {
   }
 });
 
+presetName.addEventListener("input", syncPresetActionButtons);
+
 presetSelect.addEventListener("change", () => {
+  syncPresetActionButtons();
   if (!presetSelect.value) {
     applyDefaultPreset();
     return;
@@ -1885,12 +1692,13 @@ presetSaveBtn.addEventListener("click", () => {
     return;
   }
   const list = loadPresets().filter((p) => p.name.toLowerCase() !== name.toLowerCase());
-  list.push({ name, options: JSON.parse(JSON.stringify(exportOptions)) });
+  const toSave: ExportOptions = { ...exportOptions, flipH: false, flipV: false, rotate: 0 };
+  list.push({ name, options: JSON.parse(JSON.stringify(toSave)) });
   storePresets(list);
   setActivePresetName(name);
   renderPresetSelect(name);
-  updateExportUi();
   presetName.value = "";
+  updateExportUi();
   showToast(`Saved preset "${name}".`);
 });
 
@@ -1916,7 +1724,8 @@ function updateCompareClip() {
 }
 
 function setCompare(on: boolean) {
-  compareActive = on && !!currentResultPath;
+  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
+  compareActive = on && !!currentResultPath && !isTransformed;
   compareBtn.classList.toggle("active", compareActive);
   compareImg.classList.toggle("hidden", !compareActive);
   compareSlider.classList.toggle("hidden", !compareActive);
@@ -1948,6 +1757,14 @@ interface CustomModelInfo {
 
 const MODEL_KIND_DEFAULT_SIZE: Record<string, number> = { standard: 1024, isnet: 1024, u2net: 320 };
 let pendingModelFile: string | null = null;
+let addingModelBusy = false;
+
+function syncAddModelButton() {
+  addModelBtn.disabled = addingModelBusy || !pendingModelFile || !addModelName.value.trim();
+}
+syncAddModelButton();
+
+addModelName.addEventListener("input", syncAddModelButton);
 
 addModelKind.addEventListener("change", () => {
   addModelSize.value = String(MODEL_KIND_DEFAULT_SIZE[addModelKind.value] ?? 1024);
@@ -1966,6 +1783,7 @@ addModelChooseBtn.addEventListener("click", async () => {
     if (!addModelName.value.trim()) {
       addModelName.value = fileNameOf(selected).replace(/\.onnx$/i, "");
     }
+    syncAddModelButton();
   } catch (err) {
     console.error("model file dialog failed:", err);
     showToast(readableError(err), true);
@@ -2025,7 +1843,8 @@ addModelBtn.addEventListener("click", async () => {
     return;
   }
 
-  addModelBtn.disabled = true;
+  addingModelBusy = true;
+  syncAddModelButton();
   addModelBtn.textContent = "Adding\u2026";
   try {
     await invoke("import_custom_model", {
@@ -2046,8 +1865,9 @@ addModelBtn.addEventListener("click", async () => {
     console.error("import_custom_model failed:", err);
     showToast(readableError(err), true);
   } finally {
-    addModelBtn.disabled = false;
+    addingModelBusy = false;
     addModelBtn.textContent = "Add Model";
+    syncAddModelButton();
   }
 });
 
@@ -2081,8 +1901,7 @@ function openExportModal(tab?: ExportTab) {
     };
   }
   if (tab) setExportTab(tab);
-  const inSingleWorkspace = !workspace.classList.contains("hidden");
-  exportOverlay.classList.toggle("docked-left", inSingleWorkspace);
+  exportOverlay.classList.add("docked-left");
   exportOverlay.classList.remove("hidden");
   renderPresetSelect(activePresetName ?? "");
   updateExportUi();
@@ -2092,6 +1911,7 @@ function openExportModal(tab?: ExportTab) {
 }
 
 function closeExportModal() {
+  window.clearTimeout(edgeTimer);
   exportSnapshot = null;
   exportOverlay.classList.add("hidden");
 }
@@ -2104,6 +1924,7 @@ function applyExportModal() {
 }
 
 function cancelExportModal() {
+  window.clearTimeout(edgeTimer);
   if (exportSnapshot) {
     Object.assign(exportOptions, exportSnapshot.options);
     setActivePresetName(exportSnapshot.presetName);
@@ -2138,9 +1959,6 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-
 
 exportCancelBtn.addEventListener("click", cancelExportModal);
 exportApplyBtn.addEventListener("click", applyExportModal);
-exportOverlay.addEventListener("click", (e) => {
-  if (e.target === exportOverlay) cancelExportModal();
-});
 
 // ---------- Refine Cutout (AI highlight Keep / Drop on Original) ----------
 
@@ -2182,7 +2000,9 @@ function setResultActionsEnabled(enabled: boolean) {
   exportBtn.disabled = !enabled;
   copyBtn.disabled = !enabled;
   touchupBtn.disabled = !enabled || !hasCutoutResult;
-  compareBtn.disabled = !enabled;
+  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
+  compareBtn.disabled = !enabled || isTransformed;
+  compareBtn.title = isTransformed ? "Reset flip/rotate to compare" : "Compare Original and Result";
   flipHBtn.disabled = !canTransform;
   flipVBtn.disabled = !canTransform;
   rotateBtn.disabled = !canTransform;
@@ -2341,7 +2161,6 @@ async function startTouchup() {
   touchupBar.classList.remove("hidden");
   refineCanvas.classList.remove("hidden");
   refineDropCanvas.classList.remove("hidden");
-  refineNextFlaggedBtn.classList.toggle("hidden", !batchTouchup);
   vitmatteNotice.classList.add("hidden");
   touchupBtn.classList.add("active-tool");
   flipHBtn.disabled = true;
@@ -2370,7 +2189,6 @@ function endTouchup() {
   resultModePill.classList.remove("mode-drop");
   resultModePill.classList.add("hidden");
   touchupBar.classList.add("hidden");
-  refineNextFlaggedBtn.classList.add("hidden");
   vitmatteNotice.classList.add("hidden");
   refineCanvas.classList.add("hidden");
   refineDropCanvas.classList.add("hidden");
@@ -2384,16 +2202,12 @@ function endTouchup() {
   redrawRefineOverlay();
 }
 
-/** Leaves Refine Cutout mode and restores the live effects preview (or advances to the next flagged batch item). */
+/** Leaves Refine Cutout mode and restores the live effects preview. */
 async function finishTouchup() {
   if (!touchupActive) return;
   while (touchupBusy) await new Promise((r) => window.setTimeout(r, 50));
   const changed = touchupHistory.length > 1;
   endTouchup();
-  if (batchTouchup) {
-    await advanceBatchTouchup(changed);
-    return;
-  }
   if (changed) setStatus("Refinement applied.", "success");
   else setStatus("");
   void refreshResultPreview();
@@ -2650,7 +2464,6 @@ touchupBtn.addEventListener("click", () => {
 });
 
 touchupCloseBtn.addEventListener("click", () => void finishTouchup());
-refineNextFlaggedBtn.addEventListener("click", () => void finishTouchup());
 
 window.addEventListener("resize", () => {
   if (touchupActive) positionTouchupCanvas();
@@ -2665,12 +2478,15 @@ copyBtn.addEventListener("click", async () => {
   copyBtn.disabled = true;
   setStatus("Copying\u2026");
   try {
-    // Rendered by the backend exactly like an export, so what lands on the
-    // clipboard matches what Export would save (background, edges, size, shadow).
+    // Rendered by the backend so what lands on the clipboard matches what the
+    // Result preview shows (including white backdrop when JPG + Transparent).
+    const copyBg =
+      effectiveBackground() ??
+      (exportOptions.bgMode === "transparent" && exportOptions.format === "jpg" ? "#ffffff" : null);
     const bytes = await invoke<ArrayBuffer>("render_cutout_png", {
       resultPath: currentResultPath,
-      originalPath: currentImagePath,
-      background: effectiveBackground(),
+      originalPath: currentBlurSourcePath(),
+      background: copyBg,
       backgroundImage: effectiveBackgroundImage(),
       ...effectParams(),
     });
@@ -2694,13 +2510,11 @@ exportBtn.addEventListener("click", async () => {
 
   // Prevent "Remove Background" from running (and deleting the result file
   // this export is about to read) while the native save dialog is open.
-  // The dialog is normally modal on Windows, making this unlikely in
-  // practice, but guarding explicitly costs nothing and closes the gap.
   isProcessing = true;
   removeBgBtn.disabled = true;
 
   const baseName = sourceStem();
-  const fileStem = expandFileTemplate(exportOptions.fileName, baseName, 1, 1);
+  const fileStem = expandFileTemplate(exportOptions.fileName, baseName);
   const format = exportOptions.format;
 
   try {
@@ -2716,7 +2530,7 @@ exportBtn.addEventListener("click", async () => {
 
     setStatus("Exporting…");
     const info = await invoke<ExportInfo>("export_png", {
-      originalPath: currentImagePath,
+      originalPath: currentBlurSourcePath(),
       resultPath: currentResultPath,
       destination,
       format,
@@ -2753,6 +2567,7 @@ exportBtn.addEventListener("click", async () => {
 // ---------- Clipboard paste ----------
 
 window.addEventListener("paste", async (e) => {
+  if (isBlockingModalOpen() || isAnyTaskBusy()) return;
   const items = e.clipboardData?.items;
   if (!items) return;
 
@@ -2763,15 +2578,18 @@ window.addEventListener("paste", async (e) => {
     if (!blob) continue;
 
     try {
-      // Sent as a raw ArrayBuffer request body rather than a JSON number
-      // array — a pasted full-resolution image can be tens of millions of
-      // bytes, and JSON-encoding that as `[12, 200, 4, ...]` is both far
-      // slower to serialize and far larger over the wire than sending the
-      // bytes directly. Tauri's invoke() supports this directly per its own
-      // docs on sending a raw request body.
+      // Keep pasted bytes in memory until confirmed so cancelling never writes
+      // a temp file to disk.
       const bytes = await blob.arrayBuffer();
-      const path = await invoke<string>("save_pasted_image", bytes);
-      await loadImageFromPath(path);
+      requestReplaceCurrentImage("the pasted image", async () => {
+        try {
+          const path = await invoke<string>("save_pasted_image", bytes);
+          await loadImageFromPath(path);
+        } catch (err) {
+          console.error("paste failed:", err);
+          showToast(readableError(err), true);
+        }
+      });
     } catch (err) {
       console.error("paste failed:", err);
       showToast(readableError(err), true);
@@ -2787,6 +2605,11 @@ window.addEventListener("keydown", (e) => {
   if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
   if (e.key === "Enter") {
+    if (!replaceConfirmOverlay.classList.contains("hidden")) {
+      e.preventDefault();
+      replaceConfirmBtn.click();
+      return;
+    }
     if (
       touchupActive ||
       eraseActive ||
@@ -2798,33 +2621,25 @@ window.addEventListener("keydown", (e) => {
     }
     if (!workspace.classList.contains("hidden") && !removeBgBtn.disabled) {
       removeBgBtn.click();
-    } else if (!batchWorkspace.classList.contains("hidden") && !batchStartBtn.disabled) {
-      batchStartBtn.click();
     }
   } else if (e.key === "Escape") {
-    if (!presetDropup.classList.contains("hidden") || !batchPresetDropup.classList.contains("hidden")) {
+    if (!presetDropup.classList.contains("hidden")) {
       closeAllPresetDropups();
+    } else if (!replaceConfirmOverlay.classList.contains("hidden")) {
+      closeReplaceConfirmModal();
     } else if (!welcomeOverlay.classList.contains("hidden")) {
       void dismissWelcomeModal(false);
+    } else if (!settingsOverlay.classList.contains("hidden")) {
+      settingsOverlay.classList.add("hidden");
     } else if (!exportOverlay.classList.contains("hidden")) {
       cancelExportModal();
     } else if (touchupActive) {
       void finishTouchup();
     } else if (eraseActive) {
       endErase();
-    } else if (!settingsOverlay.classList.contains("hidden")) {
-      settingsOverlay.classList.add("hidden");
     } else if (isProcessing && !cancelBtn.classList.contains("hidden")) {
-      // Mid-run, Esc cancels rather than resetting the screen out from under
-      // a job the backend is still working on.
+      // Mid-run, Esc cancels the in-progress job.
       cancelBtn.click();
-    } else if (isBatchProcessing) {
-      batchCancelBtn.click();
-    } else if (!workspace.classList.contains("hidden")) {
-      if (batchTouchup) void returnToBatch();
-      else resetWorkspace();
-    } else if (!batchWorkspace.classList.contains("hidden")) {
-      resetBatchWorkspace();
     }
   }
 });
@@ -2862,7 +2677,7 @@ themeToggle.addEventListener("click", (e) => {
   if (activeTheme) leaveCustomTheme();
 });
 
-type SettingsTab = "photocraft" | "models" | "performance" | "appearance";
+type SettingsTab = "photocraft" | "models" | "performance" | "general";
 
 function setSettingsTab(tab: SettingsTab) {
   for (const btn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
@@ -3207,6 +3022,16 @@ function renderThemeSelect() {
   if (themeSelect.value !== selectedThemeValue) themeSelect.value = "";
 }
 
+function syncThemeEditorButtons() {
+  const name = themeName.value.trim();
+  const isBuiltIn = BUILTIN_THEMES.some((b) => b.name.toLowerCase() === name.toLowerCase());
+  themeSaveBtn.disabled = !name || isBuiltIn;
+  themeDeleteBtn.disabled = !selectedThemeValue.startsWith("s:");
+  themeImageRemoveBtn.disabled = !(activeTheme?.image);
+}
+
+themeName.addEventListener("input", syncThemeEditorButtons);
+
 /** Puts the working theme's values into the editor controls. */
 function fillThemeEditor() {
   const t = activeTheme ?? defaultThemeForCurrentBase();
@@ -3225,7 +3050,7 @@ function fillThemeEditor() {
   if (document.activeElement !== themeName) {
     themeName.value = selectedThemeValue.startsWith("s:") ? t.name : "";
   }
-  themeDeleteBtn.disabled = !selectedThemeValue.startsWith("s:");
+  syncThemeEditorButtons();
   themeExportBtn.disabled = false;
 }
 
@@ -3700,14 +3525,12 @@ const MORE_MODELS_KEY = "__more__"; // last picker entry: opens Settings > Model
 let currentModelKey = "best"; // the real model picked last (never MORE_MODELS_KEY)
 
 function setModelSelectsLoading(loading: boolean) {
-  for (const select of [modelSelect, batchModelSelect]) {
-    select.disabled = loading;
-    if (loading) {
-      select.innerHTML = "";
-      const opt = document.createElement("option");
-      opt.textContent = "Loading models…";
-      select.appendChild(opt);
-    }
+  modelSelect.disabled = loading;
+  if (loading) {
+    modelSelect.innerHTML = "";
+    const opt = document.createElement("option");
+    opt.textContent = "Loading models…";
+    modelSelect.appendChild(opt);
   }
 }
 
@@ -3758,53 +3581,40 @@ async function initModelPicker() {
     console.warn("bundled_models_status failed:", err);
   }
 
-  for (const select of [modelSelect, batchModelSelect]) {
-    select.disabled = false;
-    select.innerHTML = "";
-    for (const m of options) {
-      const opt = document.createElement("option");
-      opt.value = m.key;
-      opt.textContent = (m.name ?? MODEL_NAMES[m.key] ?? m.key) + (lowMem && HEAVY_MODELS.includes(m.key) ? " \u00b7 high memory" : "");
-      const sizeNote = m.sizeMb != null ? ` (${m.sizeMb} MB)` : "";
-      opt.title = `${m.description}${sizeNote}`;
-      select.appendChild(opt);
-    }
-    if (someMissing) {
-      const more = document.createElement("option");
-      more.value = MORE_MODELS_KEY;
-      more.textContent = "More models\u2026";
-      more.title = "Download the other models (Balanced, Best, Best+)";
-      select.appendChild(more);
-    }
-    select.value = selected;
-    // <select> itself doesn't reliably show the selected <option>'s title as
-    // a hover tooltip across browsers/WebViews, so mirror it onto the
-    // select element directly.
-    select.title = options.find((m) => m.key === selected)?.description ?? "";
+  modelSelect.disabled = false;
+  modelSelect.innerHTML = "";
+  for (const m of options) {
+    const opt = document.createElement("option");
+    opt.value = m.key;
+    opt.textContent = (m.name ?? MODEL_NAMES[m.key] ?? m.key) + (lowMem && HEAVY_MODELS.includes(m.key) ? " \u00b7 high memory" : "");
+    const sizeNote = m.sizeMb != null ? ` (${m.sizeMb} MB)` : "";
+    opt.title = `${m.description}${sizeNote}`;
+    modelSelect.appendChild(opt);
   }
+  if (someMissing) {
+    const more = document.createElement("option");
+    more.value = MORE_MODELS_KEY;
+    more.textContent = "More models\u2026";
+    more.title = "Download the other models (Balanced, Best, Best+)";
+    modelSelect.appendChild(more);
+  }
+  modelSelect.value = selected;
+  modelSelect.title = options.find((m) => m.key === selected)?.description ?? "";
 
   modelOptions = options;
   if (!modelListenersAttached) {
     modelListenersAttached = true;
-    const onChange = (source: HTMLSelectElement) => {
-      if (source.value === MORE_MODELS_KEY) {
-        // Not a model: put the real choice back and show where to get more.
+    modelSelect.addEventListener("change", () => {
+      if (modelSelect.value === MORE_MODELS_KEY) {
         modelSelect.value = currentModelKey;
-        batchModelSelect.value = currentModelKey;
         openSettingsAtModels();
         return;
       }
-      currentModelKey = source.value;
-      modelSelect.value = source.value;
-      batchModelSelect.value = source.value;
-      warnIfHeavyModel(source.value);
-      const desc = modelOptions.find((m) => m.key === source.value)?.description ?? "";
-      modelSelect.title = desc;
-      batchModelSelect.title = desc;
-      window.localStorage.setItem(MODEL_STORAGE_KEY, source.value);
-    };
-    modelSelect.addEventListener("change", () => onChange(modelSelect));
-    batchModelSelect.addEventListener("change", () => onChange(batchModelSelect));
+      currentModelKey = modelSelect.value;
+      warnIfHeavyModel(modelSelect.value);
+      modelSelect.title = modelOptions.find((m) => m.key === modelSelect.value)?.description ?? "";
+      window.localStorage.setItem(MODEL_STORAGE_KEY, modelSelect.value);
+    });
   }
 }
 
@@ -4050,6 +3860,7 @@ async function refreshModelDownloads(rebuildPicker = true) {
 async function startModelDownload(key: string) {
   if (downloadingKey) return;
   downloadingKey = key;
+  vitmatteDownloadBtn.disabled = true;
   downloadMessage = null;
   downloadProgress = { key, phase: "starting", downloaded: 0, total: 0 };
   renderModelDownloads();
@@ -4070,6 +3881,7 @@ async function startModelDownload(key: string) {
     if (message !== "Cancelled.") console.error("download_model failed:", err);
   } finally {
     downloadingKey = null;
+    vitmatteDownloadBtn.disabled = false;
     downloadProgress = null;
     await refreshModelDownloads();
   }
@@ -4084,211 +3896,6 @@ listen<ModelDownloadProgress>("model-download-progress", (event) => {
 /** Opens Settings directly on the Models tab (the "More models..." entry in the picker). */
 function openSettingsAtModels() {
   openSettingsModal("models");
-}
-
-// ---------- Batch contact sheet ----------
-// After a batch, a grid of the finished cutouts on a checkerboard, light or
-// dark backdrop, so bad edges show without opening every file. Click a cutout
-// to flag it, then send only the flagged ones to the touch-up brush.
-
-function updateBatchTools() {
-  const anyDone = batchItems.some((i) => i.status === "done" && !!i.resultPath);
-  batchTools.classList.toggle("hidden", !anyDone || isBatchProcessing);
-  updateSheetToolbar();
-}
-
-function flaggedItems(): BatchItem[] {
-  return batchItems.filter((i) => flaggedPaths.has(i.sourcePath) && i.status === "done" && !!i.resultPath);
-}
-
-function updateSheetToolbar() {
-  const count = flaggedItems().length;
-  sheetFlagCount.textContent = count > 0 ? `${count} flagged` : "Click a cutout to flag it";
-  sheetFixBtn.disabled = count === 0 || isBatchProcessing;
-  sheetFixBtn.textContent = count > 0 ? `Refine flagged (${count})` : "Refine flagged";
-}
-
-function setBatchView(view: "list" | "sheet") {
-  for (const btn of batchViewToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    btn.classList.toggle("active", btn.dataset.view === view);
-  }
-  batchList.classList.toggle("hidden", view === "sheet");
-  batchSheet.classList.toggle("hidden", view !== "sheet");
-  sheetOptions.classList.toggle("hidden", view !== "sheet");
-  if (view === "sheet") {
-    renderSheet();
-    void loadSheetThumbnails();
-  }
-  updateSheetToolbar();
-}
-
-function renderSheet() {
-  batchSheet.innerHTML = "";
-  batchSheet.dataset.bg = sheetBg;
-  for (const btn of sheetBgToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    btn.classList.toggle("active", btn.dataset.sheetbg === sheetBg);
-  }
-
-  const done = batchItems.filter((i) => i.status === "done" && !!i.resultPath);
-  if (done.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "sheet-empty";
-    empty.textContent = "No finished cutouts yet.";
-    batchSheet.appendChild(empty);
-    return;
-  }
-
-  for (const item of done) {
-    const flagged = flaggedPaths.has(item.sourcePath);
-    const cell = document.createElement("div");
-    cell.className = flagged ? "sheet-cell flagged" : "sheet-cell";
-    cell.dataset.path = item.sourcePath;
-    cell.title = "Click to flag for Refine Cutout. Double-click to refine now.";
-
-    const thumb = document.createElement("div");
-    thumb.className = "sheet-thumb";
-    const img = document.createElement("img");
-    img.className = "sheet-img";
-    img.alt = item.fileName;
-    img.draggable = false;
-    if (item.sheetThumb) img.src = convertFileSrc(item.sheetThumb);
-    thumb.appendChild(img);
-
-    const badge = document.createElement("span");
-    badge.className = "sheet-flag";
-    badge.textContent = flagged ? "\u2713" : "";
-
-    const name = document.createElement("div");
-    name.className = "sheet-name";
-    name.textContent = item.fileName;
-
-    cell.append(thumb, badge, name);
-    cell.addEventListener("click", () => toggleFlag(item.sourcePath));
-    cell.addEventListener("dblclick", () => void startBatchTouchup([item]));
-    batchSheet.appendChild(cell);
-  }
-}
-
-function toggleFlag(path: string) {
-  if (flaggedPaths.has(path)) flaggedPaths.delete(path);
-  else flaggedPaths.add(path);
-  const flagged = flaggedPaths.has(path);
-  const cell = batchSheet.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
-  cell?.classList.toggle("flagged", flagged);
-  const badge = cell?.querySelector<HTMLElement>(".sheet-flag");
-  if (badge) badge.textContent = flagged ? "\u2713" : "";
-  updateSheetToolbar();
-}
-
-// Small previews of the finished cutouts, made one at a time so a big batch
-// never holds many full-size images in memory at once.
-let sheetThumbsRunning = false;
-
-async function loadSheetThumbnails() {
-  if (sheetThumbsRunning) return;
-  sheetThumbsRunning = true;
-  try {
-    const items = batchItems;
-    for (const item of items) {
-      if (batchItems !== items) return; // a new batch replaced this one
-      if (item.status !== "done" || !item.resultPath || item.sheetThumb) continue;
-      const path = item.resultPath;
-      try {
-        const thumb = await invoke<string>("generate_result_thumbnail", { path, size: 320 });
-        if (batchItems !== items || item.resultPath !== path) continue;
-        item.sheetThumb = thumb;
-        const img = batchSheet.querySelector<HTMLImageElement>(`[data-path="${CSS.escape(item.sourcePath)}"] .sheet-img`);
-        if (img) img.src = convertFileSrc(thumb);
-      } catch (err) {
-        console.warn("result thumbnail failed for", item.sourcePath, err);
-      }
-    }
-  } finally {
-    sheetThumbsRunning = false;
-  }
-}
-
-batchViewToggle.addEventListener("click", (e) => {
-  const view = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option")?.dataset.view;
-  if (view === "list" || view === "sheet") setBatchView(view);
-});
-
-sheetBgToggle.addEventListener("click", (e) => {
-  const bg = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option")?.dataset.sheetbg;
-  if (bg !== "checker" && bg !== "light" && bg !== "dark") return;
-  sheetBg = bg;
-  renderSheet();
-});
-
-sheetFixBtn.addEventListener("click", () => void startBatchTouchup(flaggedItems()));
-
-// ---------- Touch up the flagged batch images ----------
-// Opens each flagged image in the touch-up brush, one after another. When one
-// is done its result replaces the batch result, so Export All uses it.
-
-async function startBatchTouchup(items: BatchItem[]) {
-  const ready = items.filter((i) => i.status === "done" && !!i.resultPath);
-  if (ready.length === 0 || batchTouchup || isBatchProcessing) return;
-  batchTouchup = { queue: ready.slice(1), current: ready[0] };
-  await openBatchItemForTouchup(ready[0]);
-}
-
-async function openBatchItemForTouchup(item: BatchItem) {
-  const resultPath = item.resultPath;
-  if (!resultPath) {
-    await advanceBatchTouchup(false);
-    return;
-  }
-  currentImagePath = null; // stays null if the photo can't be opened
-  await loadImageFromPath(item.sourcePath);
-  if ((currentImagePath as string | null) === null) {
-    await advanceBatchTouchup(false);
-    return;
-  }
-  currentResultPath = resultPath;
-  hasCutoutResult = true;
-  await showResultFile(resultPath);
-  resultImg.classList.remove("hidden");
-  resultPlaceholder.classList.add("hidden");
-  setResultActionsEnabled(true);
-  await startTouchup();
-}
-
-/** Called when touch-up of one batch image ends: keeps its result, then opens the next flagged image or returns to the batch. */
-async function advanceBatchTouchup(changed: boolean) {
-  const state = batchTouchup;
-  if (!state) return;
-  const item = state.current;
-
-  if (changed && currentResultPath) {
-    item.resultPath = currentResultPath;
-    item.sheetThumb = undefined; // its preview has to be made again
-    // Leaving the image deletes touch-up files, except one marked to keep.
-    try {
-      await invoke("keep_touchup", { path: currentResultPath });
-    } catch (err) {
-      console.warn("keep_touchup failed:", err);
-    }
-  }
-  flaggedPaths.delete(item.sourcePath);
-
-  const next = state.queue.shift();
-  if (next) {
-    state.current = next;
-    await openBatchItemForTouchup(next);
-    return;
-  }
-  await returnToBatch();
-}
-
-/** Leaves the single-image screen and shows the batch (its contact sheet) again. */
-async function returnToBatch() {
-  batchTouchup = null;
-  resetWorkspace();
-  setScreenView("batch");
-  setBatchView("sheet");
-  updateBatchTools();
-  setBatchStatus("Refinements saved.", "success");
 }
 
 // ---------- File name pattern ----------
@@ -4400,7 +4007,10 @@ async function startErase() {
 
   setCompare(false);
   eraseActive = true;
-  if (eraseHistory.length === 0) eraseHistory = [currentImagePath];
+  if (eraseHistory.length === 0) {
+    eraseHistory = [currentImagePath];
+    preEraseCutoutPath = hasCutoutResult ? currentResultPath : null;
+  }
   erasePending = [];
   eraseOverlay = [];
   eraseActiveStroke = null;
@@ -4499,6 +4109,15 @@ async function undoErase() {
       resultImg.classList.remove("hidden");
       resultPlaceholder.classList.add("hidden");
       setResultActionsEnabled(true);
+      if (hasResultEffects()) void refreshResultPreview();
+    } else if (preEraseCutoutPath) {
+      currentResultPath = preEraseCutoutPath;
+      hasCutoutResult = true;
+      await showResultFile(preEraseCutoutPath);
+      resultImg.classList.remove("hidden");
+      resultPlaceholder.classList.add("hidden");
+      setResultActionsEnabled(true);
+      if (hasResultEffects()) void refreshResultPreview();
     } else {
       currentResultPath = null;
       hasCutoutResult = false;
@@ -4574,13 +4193,10 @@ eraseCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hi
 eraseBrushSize.addEventListener("input", updateEraseCursor);
 eraseUndoBtn.addEventListener("click", () => void undoErase());
 eraseApplyBtn.addEventListener("click", () => void applyErase());
-eraseDoneBtn.addEventListener("click", async () => {
-  // Paint that was not erased yet is erased first, so it is not lost silently.
-  if (erasePending.length > 0) await applyErase();
-  if (erasePending.length === 0) {
-    endErase();
-    setStatus("");
-  }
+eraseDoneBtn.addEventListener("click", () => {
+  // Closing discards un-applied strokes (matches Refine Cutout X and Esc).
+  endErase();
+  setStatus("");
 });
 
 eraseBtn.addEventListener("click", () => {
@@ -4660,6 +4276,11 @@ function applyZoom() {
   eraseCanvas.style.transform = t;
   compareImg.style.transform = t;
   zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
+  const atMin = zoom <= MIN_ZOOM + 1e-4;
+  const atMax = zoom >= MAX_ZOOM - 1e-4;
+  zoomOutBtn.disabled = atMin;
+  zoomResetBtn.disabled = atMin;
+  zoomInBtn.disabled = atMax;
   originalFrame.classList.toggle("zoomed", zoom > 1);
   resultFrame.classList.toggle("zoomed", zoom > 1);
 }
@@ -4828,6 +4449,13 @@ interface PluginInstallReport {
   plugins: PluginInstallStatus;
 }
 
+interface PluginUninstallReport {
+  removedFiles: string[];
+  folders: string[];
+  liveUnregistered: number;
+  plugins: PluginInstallStatus;
+}
+
 const DEFAULT_PLUGIN_STATUS: PluginInstallStatus = {
   state: "not_installed",
   installedCount: 0,
@@ -4847,6 +4475,7 @@ const pcExePathLabel = document.getElementById("pcExePathLabel") as HTMLElement;
 const pcPluginBadge = document.getElementById("pcPluginBadge") as HTMLElement;
 const pcInstallPluginsBtn = document.getElementById("pcInstallPluginsBtn") as HTMLButtonElement;
 const pcInstallPluginsDirBtn = document.getElementById("pcInstallPluginsDirBtn") as HTMLButtonElement;
+const pcUninstallPluginsBtn = document.getElementById("pcUninstallPluginsBtn") as HTMLButtonElement;
 const pcPluginInstallHint = document.getElementById("pcPluginInstallHint") as HTMLElement;
 const pcMissingList = document.getElementById("pcMissingList") as HTMLElement;
 const pcTrayToggle = document.getElementById("pcTrayToggle") as HTMLElement;
@@ -4952,8 +4581,15 @@ function syncPhotoCraftApplyButtons(hasResult: boolean) {
   pcApplyMaskBtn.classList.toggle("hidden", !show);
   pcApplyCutoutBtn.classList.toggle("hidden", !show);
   const canApply = hasResult && pcStatus.state === "connected" && !pcBusy;
-  pcApplyMaskBtn.disabled = !canApply;
+  pcApplyMaskBtn.disabled = !canApply || !hasCutoutResult;
+  pcApplyMaskBtn.title = hasResult && !hasCutoutResult
+    ? "Run Remove Background first to apply a layer mask"
+    : "Apply cutout alpha as a non-destructive Layer Mask in PhotoCraft";
   pcApplyCutoutBtn.disabled = !canApply;
+  pcApplyCutoutBtn.textContent = hasCutoutResult ? "Apply as Cutout" : "Apply as Layer";
+  pcApplyCutoutBtn.title = hasCutoutResult
+    ? "Create a new transparent Cutout Layer above the active layer in PhotoCraft"
+    : "Create a new layer with this result above the active layer in PhotoCraft";
 }
 
 function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean, hasExe: boolean) {
@@ -5011,6 +4647,11 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
   pcDropInstallPluginsBtn.classList.toggle("hidden", !showPluginAlert);
   pcDropInstallPluginsBtn.textContent = p.state === "update_available" && missing.length === 0 ? "Update Plug-ins" : "Install Plug-ins";
   pcDropInstallPluginsBtn.disabled = pcBusy;
+  const hasInstalledPlugins = p.installedCount > 0 || !!p.installedFolder || p.liveRegistered;
+  pcUninstallPluginsBtn.disabled = pcBusy || !hasInstalledPlugins;
+  pcUninstallPluginsBtn.title = hasInstalledPlugins
+    ? "Remove our 3 menu plug-in .wasm files and unregister them from PhotoCraft"
+    : "No menu plug-ins are currently installed";
 
   renderWelcomePhotoCraft();
 }
@@ -5156,6 +4797,44 @@ async function installPhotoCraftPlugins(targetDir: string | null = null) {
         : `${verb} ${report.files.length} plug-ins in ${report.folder}`,
     );
   } catch (err) {
+    showToast(readableError(err), true);
+  }
+}
+
+async function uninstallPhotoCraftPlugins() {
+  if (pcBusy) return;
+  pcBusy = true;
+  pcUninstallPluginsBtn.disabled = true;
+  pcInstallPluginsBtn.disabled = true;
+  pcInstallPluginsDirBtn.disabled = true;
+  try {
+    const report = await invoke<PluginUninstallReport>("photocraft_uninstall_plugins");
+    pcConfig.autoInstallMenuPlugins = false;
+    pcConfig.pluginsDir = null;
+    pcAutoInstallCheck.checked = false;
+    pcStatus = { ...pcStatus, plugins: report.plugins };
+    const parts: string[] = [];
+    if (report.removedFiles.length > 0) {
+      parts.push(`removed ${report.removedFiles.length} file${report.removedFiles.length === 1 ? "" : "s"}`);
+    }
+    if (report.liveUnregistered > 0) {
+      parts.push(`unregistered ${report.liveUnregistered} live plug-in${report.liveUnregistered === 1 ? "" : "s"} from PhotoCraft`);
+    }
+    const summary =
+      parts.length > 0
+        ? `Uninstalled PhotoCraft menu plug-ins (${parts.join(" and ")}). Auto-install turned off so they stay removed.`
+        : "No PhotoCraft menu plug-in files were found to remove. Auto-install turned off.";
+    pcBusy = false;
+    pcInstallPluginsBtn.disabled = false;
+    pcInstallPluginsDirBtn.disabled = false;
+    renderPhotoCraftStatus(pcStatus);
+    pcPluginInstallHint.textContent = summary;
+    showToast(parts.length > 0 ? "Uninstalled PhotoCraft menu plug-ins." : "No PhotoCraft menu plug-ins were installed.");
+  } catch (err) {
+    pcBusy = false;
+    pcInstallPluginsBtn.disabled = false;
+    pcInstallPluginsDirBtn.disabled = false;
+    renderPhotoCraftStatus(pcStatus);
     showToast(readableError(err), true);
   }
 }
@@ -5414,7 +5093,6 @@ async function dismissWelcomeModal(applyChoices: boolean) {
     if (modelOptions.some((m) => m.key === welcomeSelectedModel)) {
       currentModelKey = welcomeSelectedModel;
       modelSelect.value = welcomeSelectedModel;
-      batchModelSelect.value = welcomeSelectedModel;
       window.localStorage.setItem(MODEL_STORAGE_KEY, welcomeSelectedModel);
     }
     await savePhotoCraftConfigPatch({
@@ -5503,6 +5181,7 @@ pcInstallPluginsDirBtn.addEventListener("click", async () => {
     showToast(readableError(err), true);
   }
 });
+pcUninstallPluginsBtn.addEventListener("click", () => void uninstallPhotoCraftPlugins());
 
 pcTrayToggle.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
@@ -5524,11 +5203,24 @@ pcPortInput.addEventListener("change", () => {
   void savePhotoCraftConfigPatch({ port });
 });
 pcReconnectBtn.addEventListener("click", async () => {
+  if (pcReconnectBtn.disabled) return;
+  pcReconnectBtn.disabled = true;
+  pcReconnectBtn.textContent = "Checking\u2026";
   try {
     const status = await invoke<PhotoCraftStatus>("photocraft_status");
     renderPhotoCraftStatus(status);
+    if (status.state === "connected") {
+      showToast("PhotoCraft connected.");
+    } else if (status.state === "auth_required") {
+      showToast("PhotoCraft needs a matching control token.", true);
+    } else {
+      showToast("PhotoCraft is offline.");
+    }
   } catch (err) {
     showToast(readableError(err), true);
+  } finally {
+    pcReconnectBtn.disabled = false;
+    pcReconnectBtn.textContent = "Refresh";
   }
 });
 

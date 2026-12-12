@@ -210,8 +210,7 @@ fn download_blocking(app: &tauri::AppHandle, key: &str, filename: &str) -> Resul
         return Err(AppError::Cancelled);
     }
 
-    let dir = downloaded_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
+    let dir = crate::portable::ensure_data_dir_exists(&downloaded_dir(app)?).map_err(AppError::Io)?;
     let final_path = dir.join(filename);
     let part_path = dir.join(format!("{filename}.part"));
 
