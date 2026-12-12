@@ -113,12 +113,13 @@ fn plan_crop(width: u32, height: u32, bounds: (u32, u32, u32, u32)) -> (u32, u32
     (x, y, side, side)
 }
 
-/// Removes what the strokes cover and fills the gap. Returns the new photo.
-pub fn erase(
+/// Removes what the strokes cover and fills the gap. Returns the new photo and
+/// the full-resolution binary stroke mask (`255` = painted).
+pub fn erase_with_mask(
     model_path: &Path,
     image: &DynamicImage,
     strokes: &[EraseStroke],
-) -> Result<RgbImage, AppError> {
+) -> Result<(RgbImage, GrayImage), AppError> {
     let mut photo = image.to_rgb8();
     let (width, height) = photo.dimensions();
 
@@ -183,5 +184,5 @@ pub fn erase(
             }
         }
     }
-    Ok(photo)
+    Ok((photo, mask))
 }

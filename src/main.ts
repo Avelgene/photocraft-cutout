@@ -59,6 +59,7 @@ const processingLabel = document.getElementById("processingLabel") as HTMLElemen
 const statusText = document.getElementById("statusText") as HTMLElement;
 const exportBtn = document.getElementById("exportBtn") as HTMLButtonElement;
 const toast = document.getElementById("toast") as HTMLElement;
+const uiTooltip = document.getElementById("uiTooltip") as HTMLElement;
 
 const settingsBtn = document.getElementById("settingsBtn") as HTMLButtonElement;
 const settingsOverlay = document.getElementById("settingsOverlay") as HTMLElement;
@@ -76,9 +77,88 @@ const modelSelect = document.getElementById("modelSelect") as HTMLSelectElement;
 
 const originalFrame = document.getElementById("originalFrame") as HTMLElement;
 const resultFrame = document.getElementById("resultFrame") as HTMLElement;
-const zoomInBtn = document.getElementById("zoomInBtn") as HTMLButtonElement;
-const zoomOutBtn = document.getElementById("zoomOutBtn") as HTMLButtonElement;
-const zoomResetBtn = document.getElementById("zoomResetBtn") as HTMLButtonElement;
+const originalZoomResetBtn = document.getElementById("originalZoomResetBtn") as HTMLButtonElement;
+const resultZoomResetBtn = document.getElementById("resultZoomResetBtn") as HTMLButtonElement;
+
+// ---------- Floating Hover Tooltips (works on enabled & disabled buttons) ----------
+
+let tipTarget: HTMLElement | null = null;
+let tipTimer: number | undefined;
+
+function hideHoverTip() {
+  window.clearTimeout(tipTimer);
+  tipTimer = undefined;
+  tipTarget = null;
+  uiTooltip.classList.add("hidden");
+}
+
+function setTip(el: HTMLElement | null, text: string) {
+  if (!el) return;
+  if (text) {
+    el.dataset.tip = text;
+    if (tipTarget === el && !uiTooltip.classList.contains("hidden")) {
+      uiTooltip.textContent = text;
+    }
+  } else {
+    delete el.dataset.tip;
+    if (tipTarget === el) hideHoverTip();
+  }
+}
+
+function showHoverTipFor(el: HTMLElement) {
+  const text = el.dataset.tip?.trim();
+  if (!text) {
+    hideHoverTip();
+    return;
+  }
+  uiTooltip.textContent = text;
+  uiTooltip.classList.remove("hidden");
+  const rect = el.getBoundingClientRect();
+  const tipW = uiTooltip.offsetWidth;
+  const tipH = uiTooltip.offsetHeight;
+  const pad = 8;
+  let left = rect.left + rect.width / 2 - tipW / 2;
+  left = Math.max(pad, Math.min(window.innerWidth - tipW - pad, left));
+  let top = rect.top - tipH - 8;
+  if (top < pad) {
+    top = Math.min(window.innerHeight - tipH - pad, rect.bottom + 8);
+  }
+  uiTooltip.style.left = `${Math.round(left)}px`;
+  uiTooltip.style.top = `${Math.round(top)}px`;
+}
+
+document.addEventListener("pointermove", (e) => {
+  const stack = document.elementsFromPoint(e.clientX, e.clientY);
+  let found: HTMLElement | null = null;
+  for (const node of stack) {
+    if (node === uiTooltip) continue;
+    const h = (node as HTMLElement).closest?.<HTMLElement>("[data-tip]");
+    if (h && h.dataset.tip) {
+      found = h;
+      break;
+    }
+    // Stop searching behind opaque overlays/modals.
+    if (node instanceof HTMLElement && node.classList.contains("settings-overlay") && !node.classList.contains("hidden")) {
+      break;
+    }
+  }
+  if (found === tipTarget) return;
+  window.clearTimeout(tipTimer);
+  tipTarget = found;
+  if (!found) {
+    uiTooltip.classList.add("hidden");
+    return;
+  }
+  const target = found;
+  tipTimer = window.setTimeout(() => {
+    if (tipTarget === target) showHoverTipFor(target);
+  }, 260);
+});
+
+window.addEventListener("pointerdown", hideHoverTip, true);
+window.addEventListener("keydown", hideHoverTip, true);
+window.addEventListener("wheel", hideHoverTip, { passive: true });
+window.addEventListener("blur", hideHoverTip);
 
 // ---------- State ----------
 
@@ -87,7 +167,6 @@ let currentImageWidth = 0;
 let currentImageHeight = 0;
 let currentResultPath: string | null = null;
 let hasCutoutResult = false; // true after Remove Background; false when Result holds an erased RGB photo
-let preEraseCutoutPath: string | null = null; // cutout preserved so undoing Erase restores it
 let currentSourceName: string | null = null; // the user's own photo, which names the exported files
 let isProcessing = false;
 
@@ -249,7 +328,6 @@ function resetWorkspace() {
   currentImageHeight = 0;
   currentResultPath = null;
   hasCutoutResult = false;
-  preEraseCutoutPath = null;
   currentSourceName = null;
   isProcessing = false;
   resetImageOrientation();
@@ -267,7 +345,8 @@ function resetWorkspace() {
   clearPhotoCraftLayerContext();
   syncPhotoCraftEditContext();
   removeBgBtn.disabled = false;
-  removeBgBtn.classList.remove("hidden");
+  removeBgBtn.classList.remove("hidden", "btn-secondary");
+  removeBgBtn.classList.add("btn-primary");
   removeBgBtn.textContent = "Remove Background";
   cancelBtn.classList.add("hidden");
   if (typeof eraseBtn !== "undefined") eraseBtn.disabled = false;
@@ -296,7 +375,6 @@ async function loadImageFromPath(path: string) {
     syncPhotoCraftEditContext();
     if (eraseActive) endErase();
     eraseHistory = [];
-    preEraseCutoutPath = null;
     void invoke("clear_erased").catch(() => {});
 
     currentResultPath = null;
@@ -461,7 +539,7 @@ removeBgBtn.addEventListener("click", async () => {
 
   const start = performance.now();
   try {
-    const sourcePath = eraseHistory.length > 1 ? eraseHistory[eraseHistory.length - 1] : currentImagePath;
+    const sourcePath = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1].rgbPath : currentImagePath;
     const result = await invoke<RemoveBackgroundResult>("remove_background", {
       path: sourcePath,
       model: modelSelect.value || null,
@@ -469,7 +547,9 @@ removeBgBtn.addEventListener("click", async () => {
 
     currentResultPath = result.resultPath;
     hasCutoutResult = true;
-    preEraseCutoutPath = null;
+    if (eraseHistory.length > 0) {
+      eraseHistory[eraseHistory.length - 1].cutoutPath = result.resultPath;
+    }
     const src = convertFileSrc(result.resultPath);
     resultImg.src = src.startsWith("data:") ? src : `${src}?t=${Date.now()}`;
     resultImg.classList.remove("hidden");
@@ -479,7 +559,7 @@ removeBgBtn.addEventListener("click", async () => {
 
     setResultActionsEnabled(true);
     setStatus(
-      `Done in ${(result.elapsedMs / 1000).toFixed(1)}s \u00b7 ${result.width} \u00d7 ${result.height}px${backendNote(result.backend)}`,
+      `Done in ${(result.elapsedMs / 1000).toFixed(1)}s${backendNote(result.backend)}`,
       "success",
     );
   } catch (err) {
@@ -526,7 +606,9 @@ interface ExportOptions {
   color: string; // always "#rrggbb", lowercase
   bgImagePath: string | null; // picture to put behind the cutout (Image mode)
   edge: number; // -100 (sharper) to 100 (softer), 0 = as the AI made it
-  shadow: number; // drop shadow strength, 0 (off) to 100
+  shadow: number; // shadow strength, 0 (off) to 100
+  shadowAngle: number; // shadow direction angle in degrees (0=right, 90=down default, 180=left, 270=up)
+  shadowMode: "outer" | "inner"; // outer drop shadow or inner recessed embed shadow
   defringe: number; // color defringe strength, 0 (off) to 100
   grow: number; // -100 (shrink the cutout) to 100 (grow it), 0 = as the AI made it
   autoCrop: boolean; // trim empty space around the subject
@@ -543,10 +625,10 @@ interface ExportOptions {
   gradientAngle: number; // degrees, 0 = upwards (like CSS)
   blurBg: number; // blurred-photo background strength, 5 to 100
   scaleMode: "percent" | "dimensions";
-  scalePercent: number; // 10-400, default 100
+  scalePercent: number; // 10-100, default 100
   scaleAxis: "w" | "h"; // which pixel axis the user explicitly entered
-  scaleWidth: number | null; // explicit target width in pixels (aspect-ratio locked)
-  scaleHeight: number | null; // explicit target height in pixels (aspect-ratio locked)
+  scaleWidth: number | null; // explicit target width in pixels (aspect-ratio locked, max native)
+  scaleHeight: number | null; // explicit target height in pixels (aspect-ratio locked, max native)
   fileName: string; // pattern for exported file names: {name} = original name
 }
 
@@ -574,6 +656,7 @@ const exportCancelBtn = document.getElementById("exportCancelBtn") as HTMLButton
 const exportApplyBtn = document.getElementById("exportApplyBtn") as HTMLButtonElement;
 const bgTransparentNote = document.getElementById("bgTransparentNote") as HTMLElement;
 const formatToggle = document.getElementById("formatToggle") as HTMLElement;
+const exportSettingsHint = document.getElementById("exportSettingsHint") as HTMLElement;
 const scaleIncrementToggle = document.getElementById("scaleIncrementToggle") as HTMLElement;
 const scaleWidthInput = document.getElementById("scaleWidthInput") as HTMLInputElement;
 const scaleHeightInput = document.getElementById("scaleHeightInput") as HTMLInputElement;
@@ -594,6 +677,11 @@ const edgeSlider = document.getElementById("edgeSlider") as HTMLInputElement;
 const edgeResetBtn = document.getElementById("edgeResetBtn") as HTMLButtonElement;
 const appVersion = document.getElementById("appVersion") as HTMLElement;
 const shadowSlider = document.getElementById("shadowSlider") as HTMLInputElement;
+const shadowModeToggle = document.getElementById("shadowModeToggle") as HTMLElement;
+const shadowDialWrap = document.getElementById("shadowDialWrap") as HTMLElement;
+const shadowAngleDial = document.getElementById("shadowAngleDial") as HTMLButtonElement;
+const shadowDialNeedle = document.getElementById("shadowDialNeedle") as unknown as SVGLineElement;
+const shadowAngleReadout = document.getElementById("shadowAngleReadout") as HTMLElement;
 const growSlider = document.getElementById("growSlider") as HTMLInputElement;
 const defringeSlider = document.getElementById("defringeSlider") as HTMLInputElement;
 const autoCropToggle = document.getElementById("autoCropToggle") as HTMLElement;
@@ -619,9 +707,7 @@ const presetDeleteBtn = document.getElementById("presetDeleteBtn") as HTMLButton
 const presetMenuBtn = document.getElementById("presetMenuBtn") as HTMLButtonElement;
 const presetDropup = document.getElementById("presetDropup") as HTMLElement;
 const eyedropperBtn = document.getElementById("eyedropperBtn") as HTMLButtonElement;
-const compareBtn = document.getElementById("compareBtn") as HTMLButtonElement;
-const compareImg = document.getElementById("compareImg") as HTMLImageElement;
-const compareSlider = document.getElementById("compareSlider") as HTMLInputElement;
+const exportOptionsBtn = document.getElementById("exportOptionsBtn") as HTMLButtonElement;
 const addModelChooseBtn = document.getElementById("addModelChooseBtn") as HTMLButtonElement;
 const addModelFile = document.getElementById("addModelFile") as HTMLElement;
 const addModelName = document.getElementById("addModelName") as HTMLInputElement;
@@ -713,6 +799,8 @@ function defaultExportOptions(): ExportOptions {
     bgImagePath: null,
     edge: 0,
     shadow: 0,
+    shadowAngle: 90,
+    shadowMode: "outer",
     defringe: 0,
     grow: 0,
     autoCrop: false,
@@ -751,6 +839,9 @@ function normalizeExportOptions(parsed: any): ExportOptions {
       : null;
   const scaleAxis: "w" | "h" =
     parsed.scaleAxis === "h" || (scaleWidth === null && scaleHeight !== null) ? "h" : "w";
+  const rawAngle = typeof parsed.shadowAngle === "number" && Number.isFinite(parsed.shadowAngle)
+    ? ((Math.round(parsed.shadowAngle) % 360) + 360) % 360
+    : 90;
   return {
     format: parsed.format === "jpg" || parsed.format === "webp" ? parsed.format : "png",
     bgMode:
@@ -764,6 +855,8 @@ function normalizeExportOptions(parsed: any): ExportOptions {
     bgImagePath: typeof parsed.bgImagePath === "string" && parsed.bgImagePath ? parsed.bgImagePath : null,
     edge: typeof parsed.edge === "number" ? Math.max(-100, Math.min(100, Math.round(parsed.edge))) : 0,
     shadow: typeof parsed.shadow === "number" ? Math.max(0, Math.min(100, Math.round(parsed.shadow))) : 0,
+    shadowAngle: rawAngle,
+    shadowMode: parsed.shadowMode === "inner" ? "inner" : "outer",
     defringe: typeof parsed.defringe === "number" ? Math.max(0, Math.min(100, Math.round(parsed.defringe))) : 0,
     grow: typeof parsed.grow === "number" ? Math.max(-100, Math.min(100, Math.round(parsed.grow))) : 0,
     autoCrop: parsed.autoCrop === true,
@@ -780,7 +873,7 @@ function normalizeExportOptions(parsed: any): ExportOptions {
     gradientAngle: clampInt(parsed.gradientAngle, 0, 360, 135),
     blurBg: clampInt(parsed.blurBg, 5, 100, 50),
     scaleMode: scaleMode === "dimensions" && (scaleWidth !== null || scaleHeight !== null) ? "dimensions" : "percent",
-    scalePercent: clampInt(parsed.scalePercent, 10, 400, 100),
+    scalePercent: clampInt(parsed.scalePercent, 10, 100, 100),
     scaleAxis,
     scaleWidth,
     scaleHeight,
@@ -850,24 +943,24 @@ function currentBaseDimensions(): { w: number; h: number } | null {
 
 /** Source image to use for Blurred background (respects any Object Eraser passes). */
 function currentBlurSourcePath(): string | null {
-  if (typeof eraseHistory !== "undefined" && eraseHistory.length > 1) {
-    return eraseHistory[eraseHistory.length - 1];
+  if (typeof eraseHistory !== "undefined" && eraseHistory.length > 0) {
+    return eraseHistory[eraseHistory.length - 1].rgbPath;
   }
   return currentImagePath;
 }
 
-/** Compares two ExportOptions sets (ignoring per-image flip/rotate transforms). */
+/** Compares only Style fields (Background + Edges & Effects), leaving Export file config independent. */
 function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
   return (
-    a.format === b.format &&
     a.bgMode === b.bgMode &&
     a.color === b.color &&
     a.bgImagePath === b.bgImagePath &&
     a.edge === b.edge &&
     a.shadow === b.shadow &&
+    a.shadowAngle === b.shadowAngle &&
+    a.shadowMode === b.shadowMode &&
     a.defringe === b.defringe &&
     a.grow === b.grow &&
-    a.autoCrop === b.autoCrop &&
     a.brightness === b.brightness &&
     a.contrast === b.contrast &&
     a.saturation === b.saturation &&
@@ -876,26 +969,48 @@ function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
     a.gradientFrom === b.gradientFrom &&
     a.gradientTo === b.gradientTo &&
     a.gradientAngle === b.gradientAngle &&
-    a.blurBg === b.blurBg &&
-    a.scaleMode === b.scaleMode &&
-    a.scalePercent === b.scalePercent &&
-    a.scaleAxis === b.scaleAxis &&
-    a.scaleWidth === b.scaleWidth &&
-    a.scaleHeight === b.scaleHeight &&
-    a.fileName === b.fileName
+    a.blurBg === b.blurBg
   );
+}
+
+/** Extracts only Style fields so applying a Style preset never overwrites Export config or Flip/Rotate. */
+function pickStyleFields(opts: ExportOptions): Partial<ExportOptions> {
+  return {
+    bgMode: opts.bgMode,
+    color: opts.color,
+    bgImagePath: opts.bgImagePath,
+    edge: opts.edge,
+    shadow: opts.shadow,
+    shadowAngle: opts.shadowAngle,
+    shadowMode: opts.shadowMode,
+    defringe: opts.defringe,
+    grow: opts.grow,
+    brightness: opts.brightness,
+    contrast: opts.contrast,
+    saturation: opts.saturation,
+    outline: opts.outline,
+    outlineColor: opts.outlineColor,
+    gradientFrom: opts.gradientFrom,
+    gradientTo: opts.gradientTo,
+    gradientAngle: opts.gradientAngle,
+    blurBg: opts.blurBg,
+  };
 }
 
 /** All the look-changing settings, as the single `effects` object the backend commands take. */
 function effectParams() {
   const useDims = exportOptions.scaleMode === "dimensions";
-  const targetWidth =
+  const base = currentBaseDimensions();
+  const rawW =
     useDims && (exportOptions.scaleAxis === "w" || exportOptions.scaleHeight === null)
       ? exportOptions.scaleWidth
       : null;
-  const targetHeight =
-    useDims && targetWidth === null ? exportOptions.scaleHeight : null;
-  const scalePercent = !useDims && exportOptions.scalePercent !== 100 ? exportOptions.scalePercent : null;
+  const rawH =
+    useDims && rawW === null ? exportOptions.scaleHeight : null;
+  const targetWidth = rawW !== null ? (base ? Math.min(base.w, rawW) : rawW) : null;
+  const targetHeight = rawH !== null ? (base ? Math.min(base.h, rawH) : rawH) : null;
+  const clampedPct = Math.min(100, Math.max(10, exportOptions.scalePercent));
+  const scalePercent = !useDims && clampedPct < 100 ? clampedPct : null;
   return {
     effects: {
       edge: exportOptions.edge,
@@ -907,6 +1022,8 @@ function effectParams() {
       targetWidth,
       targetHeight,
       shadow: exportOptions.shadow,
+      shadowAngle: exportOptions.shadowAngle,
+      shadowMode: exportOptions.shadowMode,
       autoCrop: exportOptions.autoCrop,
       brightness: exportOptions.brightness,
       contrast: exportOptions.contrast,
@@ -985,7 +1102,30 @@ function renderColorPicker(updateHexField: boolean) {
   if (updateHexField) hexInput.value = hex.toUpperCase();
 }
 
-/** Refreshes everything that depends on the export options. */
+function renderShadowDial() {
+  const rad = (exportOptions.shadowAngle * Math.PI) / 180;
+  const nx = 18 + Math.cos(rad) * 11.2;
+  const ny = 18 + Math.sin(rad) * 11.2;
+  shadowDialNeedle.setAttribute("x2", nx.toFixed(2));
+  shadowDialNeedle.setAttribute("y2", ny.toFixed(2));
+  shadowAngleReadout.textContent = `${Math.round(exportOptions.shadowAngle)}\u00b0`;
+
+  const shadowOff = exportOptions.shadow === 0;
+  shadowAngleDial.disabled = shadowOff;
+  shadowDialWrap.classList.toggle("disabled", shadowOff);
+  for (const btn of shadowModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
+    btn.classList.toggle("active", btn.dataset.shadowMode === exportOptions.shadowMode);
+    btn.disabled = shadowOff;
+  }
+  setTip(
+    shadowAngleDial,
+    shadowOff
+      ? "Increase Shadow strength to adjust direction angle"
+      : `Shadow angle: ${Math.round(exportOptions.shadowAngle)}\u00b0 (drag to aim; snaps to 45\u00b0 ticks; double-click resets to 90\u00b0)`,
+  );
+}
+
+/** Refreshes everything that depends on the export & style options. */
 function updateExportUi(updateHexField = true) {
   for (const btn of formatToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", btn.dataset.format === exportOptions.format);
@@ -1019,38 +1159,52 @@ function updateExportUi(updateHexField = true) {
 
   edgeSlider.value = String(exportOptions.edge);
   shadowSlider.value = String(exportOptions.shadow);
+  renderShadowDial();
   growSlider.value = String(exportOptions.grow);
   defringeSlider.value = String(exportOptions.defringe);
   for (const btn of autoCropToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", (btn.dataset.autocrop === "on") === exportOptions.autoCrop);
   }
 
-  // Proportional scaling controls (increments + aspect-locked X / Y inputs).
+  // Proportional scaling controls (25%–100% increments + aspect-locked X / Y inputs, max 100%).
   for (const btn of scaleIncrementToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     const pct = Number(btn.dataset.scale);
     btn.classList.toggle("active", exportOptions.scaleMode === "percent" && exportOptions.scalePercent === pct);
   }
   const baseDims = currentBaseDimensions();
+  scaleWidthInput.disabled = !baseDims;
+  scaleHeightInput.disabled = !baseDims;
+  if (baseDims) {
+    scaleWidthInput.max = String(baseDims.w);
+    scaleHeightInput.max = String(baseDims.h);
+    setTip(scaleWidthInput, `Output width in pixels (max ${baseDims.w}px)`);
+    setTip(scaleHeightInput, `Output height in pixels (max ${baseDims.h}px)`);
+  } else {
+    setTip(scaleWidthInput, "Open an image to enter exact pixel dimensions");
+    setTip(scaleHeightInput, "Open an image to enter exact pixel dimensions");
+  }
   let shownW = "";
   let shownH = "";
-  if (exportOptions.scaleMode === "dimensions") {
-    if (exportOptions.scaleAxis === "h" && exportOptions.scaleHeight && baseDims) {
-      shownH = String(exportOptions.scaleHeight);
-      shownW = String(Math.max(1, Math.round((exportOptions.scaleHeight * baseDims.w) / baseDims.h)));
-    } else if (exportOptions.scaleWidth && baseDims) {
-      shownW = String(exportOptions.scaleWidth);
-      shownH = String(Math.max(1, Math.round((exportOptions.scaleWidth * baseDims.h) / baseDims.w)));
-    } else if (exportOptions.scaleHeight && baseDims) {
-      shownH = String(exportOptions.scaleHeight);
-      shownW = String(Math.max(1, Math.round((exportOptions.scaleHeight * baseDims.w) / baseDims.h)));
+  if (baseDims) {
+    if (exportOptions.scaleMode === "dimensions") {
+      if (exportOptions.scaleAxis === "h" && exportOptions.scaleHeight) {
+        const ch = Math.min(baseDims.h, exportOptions.scaleHeight);
+        shownH = String(ch);
+        shownW = String(Math.max(1, Math.min(baseDims.w, Math.round((ch * baseDims.w) / baseDims.h))));
+      } else if (exportOptions.scaleWidth) {
+        const cw = Math.min(baseDims.w, exportOptions.scaleWidth);
+        shownW = String(cw);
+        shownH = String(Math.max(1, Math.min(baseDims.h, Math.round((cw * baseDims.h) / baseDims.w))));
+      } else if (exportOptions.scaleHeight) {
+        const ch = Math.min(baseDims.h, exportOptions.scaleHeight);
+        shownH = String(ch);
+        shownW = String(Math.max(1, Math.min(baseDims.w, Math.round((ch * baseDims.w) / baseDims.h))));
+      }
     } else {
-      shownW = exportOptions.scaleWidth ? String(exportOptions.scaleWidth) : "";
-      shownH = exportOptions.scaleHeight ? String(exportOptions.scaleHeight) : "";
+      const factor = Math.min(100, exportOptions.scalePercent) / 100;
+      shownW = String(Math.max(1, Math.round(baseDims.w * factor)));
+      shownH = String(Math.max(1, Math.round(baseDims.h * factor)));
     }
-  } else if (baseDims) {
-    const factor = exportOptions.scalePercent / 100;
-    shownW = String(Math.max(1, Math.round(baseDims.w * factor)));
-    shownH = String(Math.max(1, Math.round(baseDims.h * factor)));
   }
   if (document.activeElement !== scaleWidthInput) scaleWidthInput.value = shownW;
   if (document.activeElement !== scaleHeightInput) scaleHeightInput.value = shownH;
@@ -1067,17 +1221,14 @@ function updateExportUi(updateHexField = true) {
   flipHBtn.classList.toggle("active", exportOptions.flipH);
   flipVBtn.classList.toggle("active", exportOptions.flipV);
   rotateBtn.classList.toggle("active", exportOptions.rotate !== 0);
-  rotateBtn.title =
-    exportOptions.rotate === 0
-      ? "Rotate Result 90\u00b0 clockwise"
-      : `Rotate Result 90\u00b0 clockwise (currently ${exportOptions.rotate * 90}\u00b0)`;
-
-  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
-  if (isTransformed && typeof compareActive !== "undefined" && compareActive) {
-    setCompare(false);
-  }
-  compareBtn.disabled = !currentResultPath || isTransformed;
-  compareBtn.title = isTransformed ? "Reset flip/rotate to compare" : "Compare Original and Result";
+  setTip(
+    rotateBtn,
+    rotateBtn.disabled
+      ? (touchupActive || eraseActive ? "Close active tool to rotate Result" : "Remove background or erase first")
+      : exportOptions.rotate === 0
+        ? "Rotate Result 90\u00b0 clockwise"
+        : `Rotate Result 90\u00b0 clockwise (currently ${exportOptions.rotate * 90}\u00b0)`,
+  );
 
   if (typeof syncPresetActionButtons === "function") {
     syncPresetActionButtons();
@@ -1086,37 +1237,52 @@ function updateExportUi(updateHexField = true) {
   const jpgNeedsColor = exportOptions.format === "jpg" && exportOptions.bgMode === "transparent";
   const needsImage = imageMode && !exportOptions.bgImagePath;
   const hint = jpgNeedsColor
-    ? "JPG can't be transparent, so the background will be white. Choose Color or Image to change it."
+    ? "JPG doesn't support transparency, so transparent areas will save as white."
     : needsImage
       ? "Choose a picture to put behind the cutout. Until then the background stays transparent."
       : "";
   exportHint.classList.toggle("hidden", !hint);
   exportHint.textContent = hint;
+  exportSettingsHint.classList.toggle("hidden", !jpgNeedsColor);
+  exportSettingsHint.textContent = jpgNeedsColor
+    ? "JPG doesn't support transparency — transparent backgrounds will save as white (change under Style › Background)."
+    : "";
 
-  // Preset split button label (Default, saved preset name, or with * when modified).
+  // Style split button state & label (always concise "Style", accented when non-default style is active).
   const savedList = typeof loadPresets === "function" ? loadPresets() : [];
   const matchedPreset = activePresetName ? savedList.find((p) => p.name === activePresetName) : undefined;
-  const baseOptions = matchedPreset ? normalizeExportOptions(matchedPreset.options) : defaultExportOptions();
-  const baseLabel = matchedPreset ? matchedPreset.name : "Default";
-  const modified = !exportOptionsMatchPreset(exportOptions, baseOptions);
-  const presetLabel = modified ? `${baseLabel} *` : baseLabel;
+  const isDefaultStyle = exportOptionsMatchPreset(exportOptions, defaultExportOptions());
+  const styleTipBase = matchedPreset
+    ? `Background & Effects (preset: ${matchedPreset.name}${!exportOptionsMatchPreset(exportOptions, normalizeExportOptions(matchedPreset.options)) ? " *" : ""})`
+    : isDefaultStyle
+      ? "Adjust Background, Edges, Shadow, Outline, and Color"
+      : "Background & Effects (custom style active)";
 
-  const backdropImage = effectiveBackgroundImage();
-  const preview = previewBackground();
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-btn")) {
-    const label = btn.querySelector<HTMLElement>(".export-preset-name");
-    if (label) label.textContent = presetLabel;
-    btn.title = `Export settings (${presetLabel})`;
-  }
+  exportOptionsBtn.classList.toggle("has-style", !isDefaultStyle);
+  const label = exportOptionsBtn.querySelector<HTMLElement>(".export-preset-name");
+  if (label) label.textContent = "Style";
+  setTip(
+    exportOptionsBtn,
+    exportOptionsBtn.disabled ? "Remove background or erase first to style the result" : styleTipBase,
+  );
+  setTip(
+    presetMenuBtn,
+    presetMenuBtn.disabled ? "Remove background or erase first to apply a style preset" : "Switch saved Style presets",
+  );
 
   if (document.activeElement !== fileNameTemplate) fileNameTemplate.value = exportOptions.fileName;
+  const fmtLabel = FORMAT_LABELS[exportOptions.format];
   if (typeof pcSourceLayerId !== "undefined" && pcSourceLayerId !== null) {
     exportBtn.textContent = "Save Copy";
+    setTip(exportBtn, exportBtn.disabled ? "Remove background or erase first" : `Save a ${fmtLabel} copy to disk`);
   } else {
-    exportBtn.textContent = `Export ${FORMAT_LABELS[exportOptions.format]}`;
+    exportBtn.textContent = `Save ${fmtLabel}`;
+    setTip(exportBtn, exportBtn.disabled ? "Remove background or erase first" : `Save Result as ${fmtLabel}`);
   }
 
-  // Show the chosen background behind the result so it's visible before exporting.
+  // Show the chosen background behind the result so it's visible before saving.
+  const backdropImage = effectiveBackgroundImage();
+  const preview = previewBackground();
   const layered = !!backdropImage || !!gradientCss;
   resultFrame.classList.toggle("checkerboard", !layered && preview === null);
   resultFrame.style.backgroundColor = layered ? "" : (preview ?? "");
@@ -1250,7 +1416,7 @@ let edgeRequestId = 0;
 
 async function refreshResultPreview() {
   const path = currentResultPath;
-  if (!path || touchupActive) return;
+  if (!path || touchupActive || eraseActive) return;
 
   const requestId = ++edgeRequestId;
   try {
@@ -1300,6 +1466,59 @@ shadowSlider.addEventListener("input", () => {
   exportOptions.shadow = Number(shadowSlider.value);
   saveExportOptions();
   updateExportUi();
+  scheduleResultPreview();
+});
+
+shadowModeToggle.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
+  if (!btn || btn.disabled) return;
+  const mode = btn.dataset.shadowMode;
+  if (mode !== "outer" && mode !== "inner") return;
+  exportOptions.shadowMode = mode;
+  saveExportOptions();
+  updateExportUi();
+  scheduleResultPreview();
+});
+
+function setShadowAngleFromPointer(clientX: number, clientY: number) {
+  const rect = shadowAngleDial.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let deg = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+  deg = ((deg % 360) + 360) % 360;
+  // Magnetically snap within +/-10 degrees of the 8 compass ticks (45 deg steps).
+  const nearest = Math.round(deg / 45) * 45;
+  const diff = Math.abs(deg - nearest);
+  const snapped = diff <= 10 ? nearest % 360 : Math.round(deg) % 360;
+  if (snapped === exportOptions.shadowAngle) return;
+  exportOptions.shadowAngle = snapped;
+  renderShadowDial();
+  saveExportOptions();
+  scheduleResultPreview();
+}
+
+let draggingShadowDial = false;
+shadowAngleDial.addEventListener("pointerdown", (e) => {
+  if (shadowAngleDial.disabled || e.button !== 0) return;
+  e.preventDefault();
+  draggingShadowDial = true;
+  shadowAngleDial.setPointerCapture(e.pointerId);
+  setShadowAngleFromPointer(e.clientX, e.clientY);
+});
+shadowAngleDial.addEventListener("pointermove", (e) => {
+  if (!draggingShadowDial) return;
+  setShadowAngleFromPointer(e.clientX, e.clientY);
+});
+function endShadowDialDrag() {
+  draggingShadowDial = false;
+}
+shadowAngleDial.addEventListener("pointerup", endShadowDialDrag);
+shadowAngleDial.addEventListener("pointercancel", endShadowDialDrag);
+shadowAngleDial.addEventListener("dblclick", () => {
+  if (shadowAngleDial.disabled) return;
+  exportOptions.shadowAngle = 90;
+  renderShadowDial();
+  saveExportOptions();
   scheduleResultPreview();
 });
 
@@ -1419,13 +1638,13 @@ rotateBtn.addEventListener("click", () => {
   scheduleResultPreview();
 });
 
-// ----- Proportional Scaling (increments + aspect-locked X / Y inputs) -----
+// ----- Proportional Scaling (25%-100% increments + aspect-locked X / Y inputs, max 100%) -----
 
 scaleIncrementToggle.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
   if (!btn) return;
   const pct = Number(btn.dataset.scale);
-  if (!Number.isFinite(pct) || pct < 10 || pct > 400) return;
+  if (!Number.isFinite(pct) || pct < 10 || pct > 100) return;
   exportOptions.scaleMode = "percent";
   exportOptions.scalePercent = pct;
   exportOptions.scaleAxis = "w";
@@ -1451,9 +1670,11 @@ scaleWidthInput.addEventListener("input", () => {
   }
   const value = Math.round(Number(raw));
   if (!Number.isFinite(value) || value < 1) return;
-  const clampedW = Math.min(12000, value);
   const base = currentBaseDimensions();
-  const linkedH = base ? Math.max(1, Math.min(12000, Math.round((clampedW * base.h) / base.w))) : null;
+  const maxW = base ? base.w : 12000;
+  const clampedW = Math.min(maxW, value);
+  if (clampedW !== value) scaleWidthInput.value = String(clampedW);
+  const linkedH = base ? Math.max(1, Math.min(base.h, Math.round((clampedW * base.h) / base.w))) : null;
   exportOptions.scaleMode = "dimensions";
   exportOptions.scaleAxis = "w";
   exportOptions.scaleWidth = clampedW;
@@ -1479,9 +1700,11 @@ scaleHeightInput.addEventListener("input", () => {
   }
   const value = Math.round(Number(raw));
   if (!Number.isFinite(value) || value < 1) return;
-  const clampedH = Math.min(12000, value);
   const base = currentBaseDimensions();
-  const linkedW = base ? Math.max(1, Math.min(12000, Math.round((clampedH * base.w) / base.h))) : null;
+  const maxH = base ? base.h : 12000;
+  const clampedH = Math.min(maxH, value);
+  if (clampedH !== value) scaleHeightInput.value = String(clampedH);
+  const linkedW = base ? Math.max(1, Math.min(base.w, Math.round((clampedH * base.w) / base.h))) : null;
   exportOptions.scaleMode = "dimensions";
   exportOptions.scaleAxis = "h";
   exportOptions.scaleHeight = clampedH;
@@ -1508,7 +1731,7 @@ eyedropperBtn.addEventListener("click", async () => {
   }
 });
 
-// ----- Saved presets: the whole set of export options under a name -----
+// ----- Saved Style presets (Background + Edges & Effects) -----
 
 const PRESETS_STORAGE_KEY = "cutout-presets";
 
@@ -1542,7 +1765,7 @@ function renderPresetSelect(selectedName = activePresetName ?? "") {
   presetSelect.innerHTML = "";
   const first = document.createElement("option");
   first.value = "";
-  first.textContent = list.length > 0 ? "Default" : "No saved presets yet";
+  first.textContent = "Default";
   presetSelect.appendChild(first);
   for (const p of list) {
     const opt = document.createElement("option");
@@ -1554,14 +1777,7 @@ function renderPresetSelect(selectedName = activePresetName ?? "") {
 }
 
 function applyDefaultPreset() {
-  const keepFlipH = exportOptions.flipH;
-  const keepFlipV = exportOptions.flipV;
-  const keepRotate = exportOptions.rotate;
-  Object.assign(exportOptions, defaultExportOptions(), {
-    flipH: keepFlipH,
-    flipV: keepFlipV,
-    rotate: keepRotate,
-  });
+  Object.assign(exportOptions, pickStyleFields(defaultExportOptions()));
   setActivePresetName(null);
   hsv = hexToHsv(exportOptions.color);
   saveExportOptions();
@@ -1577,15 +1793,8 @@ function syncPresetActionButtons() {
 }
 
 function applyPreset(preset: Preset) {
-  const keepFlipH = exportOptions.flipH;
-  const keepFlipV = exportOptions.flipV;
-  const keepRotate = exportOptions.rotate;
   const normalized = normalizeExportOptions(preset.options);
-  Object.assign(exportOptions, normalized, {
-    flipH: keepFlipH,
-    flipV: keepFlipV,
-    rotate: keepRotate,
-  });
+  Object.assign(exportOptions, pickStyleFields(normalized));
   setActivePresetName(preset.name);
   hsv = hexToHsv(exportOptions.color);
   saveExportOptions();
@@ -1643,16 +1852,17 @@ function renderPresetDropup(menu: HTMLElement) {
   editBtn.type = "button";
   editBtn.className = "preset-dropup-item preset-dropup-action";
   editBtn.role = "menuitem";
-  editBtn.textContent = "Export Settings\u2026";
+  editBtn.textContent = "Edit Style\u2026";
   editBtn.addEventListener("click", () => {
     closeAllPresetDropups();
-    openExportModal("output");
+    openExportModal("background");
   });
   menu.appendChild(editBtn);
 }
 
 presetMenuBtn.addEventListener("click", (e) => {
   e.stopPropagation();
+  if (presetMenuBtn.disabled) return;
   const opening = presetDropup.classList.contains("hidden");
   closeAllPresetDropups();
   if (opening) {
@@ -1684,7 +1894,7 @@ presetSelect.addEventListener("change", () => {
 presetSaveBtn.addEventListener("click", () => {
   const name = presetName.value.trim();
   if (!name) {
-    showToast("Type a name for the preset first.", true);
+    showToast("Type a name for the style preset first.", true);
     return;
   }
   if (name.toLowerCase() === "default") {
@@ -1692,57 +1902,28 @@ presetSaveBtn.addEventListener("click", () => {
     return;
   }
   const list = loadPresets().filter((p) => p.name.toLowerCase() !== name.toLowerCase());
-  const toSave: ExportOptions = { ...exportOptions, flipH: false, flipV: false, rotate: 0 };
+  const toSave: ExportOptions = { ...defaultExportOptions(), ...pickStyleFields(exportOptions) };
   list.push({ name, options: JSON.parse(JSON.stringify(toSave)) });
   storePresets(list);
   setActivePresetName(name);
   renderPresetSelect(name);
   presetName.value = "";
   updateExportUi();
-  showToast(`Saved preset "${name}".`);
+  showToast(`Saved style preset "${name}".`);
 });
 
 presetDeleteBtn.addEventListener("click", () => {
   const name = presetSelect.value;
   if (!name) {
-    showToast("Choose a preset to delete first.", true);
+    showToast("Choose a style preset to delete first.", true);
     return;
   }
   storePresets(loadPresets().filter((p) => p.name !== name));
   if (activePresetName === name) setActivePresetName(null);
   renderPresetSelect("");
   updateExportUi();
-  showToast(`Deleted preset "${name}".`);
+  showToast(`Deleted style preset "${name}".`);
 });
-
-// ----- Before/after compare: the original covers the left part of the Result -----
-
-let compareActive = false;
-
-function updateCompareClip() {
-  compareImg.style.clipPath = `inset(0 ${100 - Number(compareSlider.value)}% 0 0)`;
-}
-
-function setCompare(on: boolean) {
-  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
-  compareActive = on && !!currentResultPath && !isTransformed;
-  compareBtn.classList.toggle("active", compareActive);
-  compareImg.classList.toggle("hidden", !compareActive);
-  compareSlider.classList.toggle("hidden", !compareActive);
-  if (compareActive) {
-    compareImg.src = originalImg.src;
-    updateCompareClip();
-    applyZoom();
-  }
-}
-
-compareBtn.addEventListener("click", async () => {
-  if (compareBtn.disabled) return;
-  if (touchupActive) await finishTouchup();
-  if (eraseActive) endErase();
-  setCompare(!compareActive);
-});
-compareSlider.addEventListener("input", updateCompareClip);
 
 // ----- Custom models: import your own ONNX model and describe it -----
 
@@ -1874,7 +2055,7 @@ addModelBtn.addEventListener("click", async () => {
 // Prevent browser native drag-ghost on the Result preview image.
 resultImg.addEventListener("dragstart", (e) => e.preventDefault());
 
-type ExportTab = "output" | "background" | "effects";
+type ExportTab = "background" | "effects";
 let exportSnapshot: { options: ExportOptions; presetName: string | null } | null = null;
 
 function setExportTab(tab: ExportTab) {
@@ -1893,6 +2074,7 @@ function setExportTab(tab: ExportTab) {
 }
 
 function openExportModal(tab?: ExportTab) {
+  if (!currentResultPath) return;
   closeAllPresetDropups();
   if (exportOverlay.classList.contains("hidden")) {
     exportSnapshot = {
@@ -1926,7 +2108,7 @@ function applyExportModal() {
 function cancelExportModal() {
   window.clearTimeout(edgeTimer);
   if (exportSnapshot) {
-    Object.assign(exportOptions, exportSnapshot.options);
+    Object.assign(exportOptions, pickStyleFields(exportSnapshot.options));
     setActivePresetName(exportSnapshot.presetName);
     hsv = hexToHsv(exportOptions.color);
     exportSnapshot = null;
@@ -1953,6 +2135,7 @@ for (const tabBtn of exportTabs.querySelectorAll<HTMLButtonElement>(".settings-t
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-btn")) {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (btn.disabled) return;
     toggleExportModal();
   });
 }
@@ -1999,18 +2182,50 @@ function setResultActionsEnabled(enabled: boolean) {
   const canTransform = enabled && !touchupActive && !eraseActive;
   exportBtn.disabled = !enabled;
   copyBtn.disabled = !enabled;
+  exportOptionsBtn.disabled = !enabled;
+  presetMenuBtn.disabled = !enabled;
   touchupBtn.disabled = !enabled || !hasCutoutResult;
-  const isTransformed = exportOptions.flipH || exportOptions.flipV || exportOptions.rotate !== 0;
-  compareBtn.disabled = !enabled || isTransformed;
-  compareBtn.title = isTransformed ? "Reset flip/rotate to compare" : "Compare Original and Result";
   flipHBtn.disabled = !canTransform;
   flipVBtn.disabled = !canTransform;
   rotateBtn.disabled = !canTransform;
+
+  // Step Remove Background down from primary blue once a cutout exists so Save PNG / Apply as Cutout leads the eye.
+  const hasCutout = enabled && hasCutoutResult;
+  removeBgBtn.classList.toggle("btn-primary", !hasCutout);
+  removeBgBtn.classList.toggle("btn-secondary", hasCutout);
+
+  setTip(
+    touchupBtn,
+    touchupBtn.disabled
+      ? "Remove background first to refine cutout"
+      : "Paint Keep (left) or Drop (right) hints to fix cutout edges",
+  );
+  setTip(
+    eraseBtn,
+    hasCutout
+      ? "Erase unwanted objects while keeping your cutout"
+      : "Paint over unwanted objects to fill them in",
+  );
+  setTip(copyBtn, enabled ? "Copy Result image to clipboard" : "Remove background or erase first");
+  setTip(
+    flipHBtn,
+    canTransform
+      ? "Flip Result horizontally"
+      : (touchupActive || eraseActive ? "Close active tool to flip Result" : "Remove background or erase first"),
+  );
+  setTip(
+    flipVBtn,
+    canTransform
+      ? "Flip Result vertically"
+      : (touchupActive || eraseActive ? "Close active tool to flip Result" : "Remove background or erase first"),
+  );
+  if (typeof updateExportUi === "function") updateExportUi();
   if (typeof syncPhotoCraftApplyButtons === "function") {
     syncPhotoCraftApplyButtons(enabled);
   }
   if (!enabled) {
-    setCompare(false);
+    closeExportModal();
+    closeAllPresetDropups();
     if (touchupActive) endTouchup();
     void invoke("clear_touchups").catch(() => {});
   }
@@ -2141,7 +2356,6 @@ function clearRefineHighlights() {
 async function startTouchup() {
   if (!currentResultPath || !hasCutoutResult || isProcessing || touchupActive) return;
 
-  setCompare(false);
   touchupActive = true;
   touchupHistory = [currentResultPath];
   touchupRedo = [];
@@ -2236,7 +2450,7 @@ async function runRefineReevaluate() {
   updateUndoButton();
   const strokes = refineStrokes;
   const engineLabel = refineEngine === "vitmatte" ? "ViTMatte" : "Standard";
-  const refineSourcePath = eraseHistory.length > 1 ? eraseHistory[eraseHistory.length - 1] : currentImagePath;
+  const refineSourcePath = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1].rgbPath : currentImagePath;
   setStatus(`Re-evaluating with ${engineLabel}\u2026`);
   try {
     const res = await invoke<RefineCutoutResult>("refine_cutout", {
@@ -2249,6 +2463,9 @@ async function runRefineReevaluate() {
     touchupHistory.push(res.resultPath);
     touchupRedo = [];
     currentResultPath = res.resultPath;
+    if (eraseHistory.length > 0) {
+      eraseHistory[eraseHistory.length - 1].cutoutPath = res.resultPath;
+    }
     await showResultFile(res.resultPath);
     positionTouchupCanvas();
     clearRefineHighlights();
@@ -2677,7 +2894,7 @@ themeToggle.addEventListener("click", (e) => {
   if (activeTheme) leaveCustomTheme();
 });
 
-type SettingsTab = "photocraft" | "models" | "performance" | "general";
+type SettingsTab = "photocraft" | "models" | "export" | "performance" | "general";
 
 function setSettingsTab(tab: SettingsTab) {
   for (const btn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
@@ -2688,11 +2905,15 @@ function setSettingsTab(tab: SettingsTab) {
   for (const pane of settingsOverlay.querySelectorAll<HTMLElement>(".settings-tab-pane")) {
     pane.classList.toggle("active", pane.dataset.settingsPane === tab);
   }
+  if (tab === "export" && typeof updateExportUi === "function") {
+    updateExportUi();
+  }
 }
 
 function openSettingsModal(tab?: SettingsTab) {
   if (tab) setSettingsTab(tab);
   settingsOverlay.classList.remove("hidden");
+  if (typeof updateExportUi === "function") updateExportUi();
   void refreshGpuStatus();
   void refreshMemoryStatus();
   void refreshModelDownloads(false);
@@ -3521,8 +3742,13 @@ const MODEL_STORAGE_KEY = "cutout-model";
 // removing a custom model, so the listeners must only be added once).
 let modelOptions: ModelAvailability[] = [];
 let modelListenersAttached = false;
-const MORE_MODELS_KEY = "__more__"; // last picker entry: opens Settings > Models
-let currentModelKey = "best"; // the real model picked last (never MORE_MODELS_KEY)
+let currentModelKey = "best";
+
+function syncRemoveBgModelTip() {
+  const opt = modelSelect.options[modelSelect.selectedIndex];
+  const label = opt?.textContent?.trim() || MODEL_NAMES[currentModelKey] || currentModelKey;
+  setTip(removeBgBtn, `Remove background using ${label} (change model in Settings › Models)`);
+}
 
 function setModelSelectsLoading(loading: boolean) {
   modelSelect.disabled = loading;
@@ -3571,16 +3797,6 @@ async function initModelPicker() {
 
   currentModelKey = selected;
 
-  // With the Lite installer some bundled models aren't on this computer yet.
-  // The picker then ends with "More models...", which opens Settings > Models.
-  let someMissing = false;
-  try {
-    const status = await invoke<BundledModelStatus[]>("bundled_models_status");
-    someMissing = status.some((s) => s.key !== "eraser" && s.key !== "refiner" && !s.installed);
-  } catch (err) {
-    console.warn("bundled_models_status failed:", err);
-  }
-
   modelSelect.disabled = false;
   modelSelect.innerHTML = "";
   for (const m of options) {
@@ -3591,29 +3807,19 @@ async function initModelPicker() {
     opt.title = `${m.description}${sizeNote}`;
     modelSelect.appendChild(opt);
   }
-  if (someMissing) {
-    const more = document.createElement("option");
-    more.value = MORE_MODELS_KEY;
-    more.textContent = "More models\u2026";
-    more.title = "Download the other models (Balanced, Best, Best+)";
-    modelSelect.appendChild(more);
-  }
   modelSelect.value = selected;
-  modelSelect.title = options.find((m) => m.key === selected)?.description ?? "";
+  setTip(modelSelect, options.find((m) => m.key === selected)?.description || "Active cutout model");
 
   modelOptions = options;
+  syncRemoveBgModelTip();
   if (!modelListenersAttached) {
     modelListenersAttached = true;
     modelSelect.addEventListener("change", () => {
-      if (modelSelect.value === MORE_MODELS_KEY) {
-        modelSelect.value = currentModelKey;
-        openSettingsAtModels();
-        return;
-      }
       currentModelKey = modelSelect.value;
       warnIfHeavyModel(modelSelect.value);
-      modelSelect.title = modelOptions.find((m) => m.key === modelSelect.value)?.description ?? "";
+      setTip(modelSelect, modelOptions.find((m) => m.key === modelSelect.value)?.description || "Active cutout model");
       window.localStorage.setItem(MODEL_STORAGE_KEY, modelSelect.value);
+      syncRemoveBgModelTip();
     });
   }
 }
@@ -3929,14 +4135,24 @@ const eraseUndoBtn = document.getElementById("eraseUndoBtn") as HTMLButtonElemen
 const eraseApplyBtn = document.getElementById("eraseApplyBtn") as HTMLButtonElement;
 const eraseDoneBtn = document.getElementById("eraseDoneBtn") as HTMLButtonElement;
 const eraseCanvas = document.getElementById("eraseCanvas") as HTMLCanvasElement;
+const eraseResultCanvas = document.getElementById("eraseResultCanvas") as HTMLCanvasElement;
+
+interface EraseHistoryEntry {
+  rgbPath: string;
+  cutoutPath: string | null;
+}
+
+interface EraseBackendResult {
+  rgbPath: string;
+  cutoutPath: string | null;
+  reCutEdges: boolean;
+}
 
 let eraseActive = false;
 let eraseBusy = false; // true while the backend is erasing
-let eraseHistory: string[] = []; // [originalPath, erased1, erased2, ...]; Original stays untouched, Result shows latest
-let erasePending: EraseStroke[] = []; // painted, not yet erased
-let eraseOverlay: OverlayStroke[] = []; // what the overlay shows until Erase It is pressed
+let eraseHistory: EraseHistoryEntry[] = [];
+let erasePending: EraseStroke[] = []; // painted, not yet erased (in image pixel coordinates)
 let eraseActiveStroke: EraseStroke | null = null;
-let eraseActiveOverlay: OverlayStroke | null = null;
 
 function updateEraseCursor() {
   const diameter = Number(eraseBrushSize.value);
@@ -3952,7 +4168,34 @@ function updateEraseButtons() {
   eraseDoneBtn.disabled = eraseBusy;
 }
 
-/** Lays the overlay canvas exactly over the Original image. */
+function drawEraseStrokesOn(canvas: HTMLCanvasElement, strokes: EraseStroke[]) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (strokes.length === 0 || currentImageWidth <= 0 || currentImageHeight <= 0) return;
+  const sx = canvas.width / currentImageWidth;
+  const sy = canvas.height / currentImageHeight;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(255, 59, 48, 0.55)";
+  ctx.fillStyle = "rgba(255, 59, 48, 0.55)";
+  for (const stroke of strokes) {
+    const w = Math.max(2, stroke.radius * 2 * sx);
+    ctx.lineWidth = w;
+    if (stroke.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(stroke.points[0][0] * sx, stroke.points[0][1] * sy, w / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (stroke.points.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(stroke.points[0][0] * sx, stroke.points[0][1] * sy);
+      for (const p of stroke.points.slice(1)) ctx.lineTo(p[0] * sx, p[1] * sy);
+      ctx.stroke();
+    }
+  }
+}
+
+/** Positions the Erase overlay canvas(es) over Original (and Result when a cutout exists). */
 function positionEraseCanvas() {
   eraseCanvas.style.left = `${originalImg.offsetLeft}px`;
   eraseCanvas.style.top = `${originalImg.offsetTop}px`;
@@ -3960,29 +4203,23 @@ function positionEraseCanvas() {
   eraseCanvas.style.height = `${originalImg.offsetHeight}px`;
   eraseCanvas.width = Math.max(1, originalImg.offsetWidth);
   eraseCanvas.height = Math.max(1, originalImg.offsetHeight);
+
+  if (hasCutoutResult && !resultImg.classList.contains("hidden")) {
+    eraseResultCanvas.style.left = `${resultImg.offsetLeft}px`;
+    eraseResultCanvas.style.top = `${resultImg.offsetTop}px`;
+    eraseResultCanvas.style.width = `${resultImg.offsetWidth}px`;
+    eraseResultCanvas.style.height = `${resultImg.offsetHeight}px`;
+    eraseResultCanvas.width = Math.max(1, resultImg.offsetWidth);
+    eraseResultCanvas.height = Math.max(1, resultImg.offsetHeight);
+  }
   redrawEraseOverlay();
 }
 
 function redrawEraseOverlay() {
-  const ctx = eraseCanvas.getContext("2d");
-  if (!ctx) return;
-  ctx.clearRect(0, 0, eraseCanvas.width, eraseCanvas.height);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "rgba(255, 59, 48, 0.55)";
-  ctx.fillStyle = "rgba(255, 59, 48, 0.55)";
-  for (const stroke of eraseOverlay) {
-    ctx.lineWidth = stroke.width;
-    if (stroke.points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.width / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-      for (const p of stroke.points.slice(1)) ctx.lineTo(p[0], p[1]);
-      ctx.stroke();
-    }
+  const all = eraseActiveStroke ? [...erasePending, eraseActiveStroke] : erasePending;
+  drawEraseStrokesOn(eraseCanvas, all);
+  if (!eraseResultCanvas.classList.contains("hidden")) {
+    drawEraseStrokesOn(eraseResultCanvas, all);
   }
 }
 
@@ -4005,16 +4242,14 @@ async function startErase() {
     console.warn("bundled_models_status failed:", err);
   }
 
-  setCompare(false);
   eraseActive = true;
   if (eraseHistory.length === 0) {
-    eraseHistory = [currentImagePath];
-    preEraseCutoutPath = hasCutoutResult ? currentResultPath : null;
+    eraseHistory = [{ rgbPath: currentImagePath, cutoutPath: hasCutoutResult ? currentResultPath : null }];
+  } else if (hasCutoutResult && currentResultPath) {
+    eraseHistory[eraseHistory.length - 1].cutoutPath = currentResultPath;
   }
   erasePending = [];
-  eraseOverlay = [];
   eraseActiveStroke = null;
-  eraseActiveOverlay = null;
 
   closeExportModal();
   originalFrame.classList.add("paint-active");
@@ -4026,6 +4261,18 @@ async function startErase() {
   flipHBtn.disabled = true;
   flipVBtn.disabled = true;
   rotateBtn.disabled = true;
+
+  if (hasCutoutResult && currentResultPath) {
+    // Show raw un-transformed cutout so paint coordinates on Result match 1:1 with RGB underneath.
+    await showResultFile(currentResultPath);
+    resultFrame.classList.add("paint-active");
+    resultModePill.textContent = "Paint to Erase";
+    resultModePill.classList.remove("hidden");
+    eraseResultCanvas.classList.remove("hidden");
+  } else {
+    eraseResultCanvas.classList.add("hidden");
+  }
+
   positionEraseCanvas();
   updateEraseCursor();
   updateEraseButtons();
@@ -4036,13 +4283,14 @@ async function startErase() {
 function endErase() {
   eraseActive = false;
   erasePending = [];
-  eraseOverlay = [];
   eraseActiveStroke = null;
-  eraseActiveOverlay = null;
   originalFrame.classList.remove("paint-active");
+  resultFrame.classList.remove("paint-active");
   originalModePill.classList.add("hidden");
+  resultModePill.classList.add("hidden");
   eraseBar.classList.add("hidden");
   eraseCanvas.classList.add("hidden");
+  eraseResultCanvas.classList.add("hidden");
   brushCursor.classList.add("hidden");
   eraseBtn.classList.remove("active-tool");
   const canTransform = !!currentResultPath && !touchupActive;
@@ -4050,6 +4298,9 @@ function endErase() {
   flipVBtn.disabled = !canTransform;
   rotateBtn.disabled = !canTransform;
   redrawEraseOverlay();
+  if (currentResultPath && hasResultEffects()) {
+    void refreshResultPreview();
+  }
 }
 
 async function applyErase() {
@@ -4058,22 +4309,45 @@ async function applyErase() {
   eraseBusy = true;
   updateEraseButtons();
   const strokes = erasePending;
-  const sourceForErase = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1] : currentImagePath;
+  const top = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1] : null;
+  const sourceRgb = top ? top.rgbPath : currentImagePath;
+  const activeCutout = hasCutoutResult ? currentResultPath : null;
   setStatus("Erasing\u2026");
   try {
-    const newPath = await invoke<string>("erase_objects", { path: sourceForErase, strokes });
-    eraseHistory.push(newPath);
-    currentResultPath = newPath;
-    hasCutoutResult = false;
-    await showResultFile(newPath);
-    resultImg.classList.remove("hidden");
-    resultPlaceholder.classList.add("hidden");
-    erasePending = [];
-    eraseOverlay = [];
-    redrawEraseOverlay();
-    setResultActionsEnabled(true);
-    if (hasResultEffects()) void refreshResultPreview();
-    setStatus("Erased.", "success");
+    const res = await invoke<EraseBackendResult>("erase_objects", {
+      path: sourceRgb,
+      strokes,
+      cutoutPath: activeCutout,
+      model: modelSelect.value || null,
+    });
+    if (res.cutoutPath) {
+      eraseHistory.push({ rgbPath: res.rgbPath, cutoutPath: res.cutoutPath });
+      currentResultPath = res.cutoutPath;
+      hasCutoutResult = true;
+      await showResultFile(res.cutoutPath);
+      resultImg.classList.remove("hidden");
+      resultPlaceholder.classList.add("hidden");
+      eraseResultCanvas.classList.remove("hidden");
+      resultFrame.classList.add("paint-active");
+      resultModePill.textContent = "Paint to Erase";
+      resultModePill.classList.remove("hidden");
+      positionEraseCanvas();
+      erasePending = [];
+      redrawEraseOverlay();
+      setResultActionsEnabled(true);
+      setStatus(res.reCutEdges ? "Erased (edges updated)." : "Erased.", "success");
+    } else {
+      eraseHistory.push({ rgbPath: res.rgbPath, cutoutPath: null });
+      currentResultPath = res.rgbPath;
+      hasCutoutResult = false;
+      await showResultFile(res.rgbPath);
+      resultImg.classList.remove("hidden");
+      resultPlaceholder.classList.add("hidden");
+      erasePending = [];
+      redrawEraseOverlay();
+      setResultActionsEnabled(true);
+      setStatus("Erased.", "success");
+    }
   } catch (err) {
     console.error("erase_objects failed:", err);
     showToast(readableError(err), true);
@@ -4090,7 +4364,6 @@ async function undoErase() {
   // Strokes that are not erased yet are simply dropped.
   if (erasePending.length > 0) {
     erasePending = [];
-    eraseOverlay = [];
     redrawEraseOverlay();
     updateEraseButtons();
     return;
@@ -4101,29 +4374,38 @@ async function undoErase() {
   updateEraseButtons();
   try {
     eraseHistory.pop();
-    if (eraseHistory.length > 1) {
-      const prev = eraseHistory[eraseHistory.length - 1];
-      currentResultPath = prev;
-      hasCutoutResult = false;
-      await showResultFile(prev);
-      resultImg.classList.remove("hidden");
-      resultPlaceholder.classList.add("hidden");
-      setResultActionsEnabled(true);
-      if (hasResultEffects()) void refreshResultPreview();
-    } else if (preEraseCutoutPath) {
-      currentResultPath = preEraseCutoutPath;
+    const prev = eraseHistory[eraseHistory.length - 1];
+    if (prev.cutoutPath) {
+      currentResultPath = prev.cutoutPath;
       hasCutoutResult = true;
-      await showResultFile(preEraseCutoutPath);
+      await showResultFile(prev.cutoutPath);
       resultImg.classList.remove("hidden");
       resultPlaceholder.classList.add("hidden");
+      eraseResultCanvas.classList.remove("hidden");
+      resultFrame.classList.add("paint-active");
+      resultModePill.textContent = "Paint to Erase";
+      resultModePill.classList.remove("hidden");
+      positionEraseCanvas();
       setResultActionsEnabled(true);
-      if (hasResultEffects()) void refreshResultPreview();
+    } else if (eraseHistory.length > 1) {
+      currentResultPath = prev.rgbPath;
+      hasCutoutResult = false;
+      await showResultFile(prev.rgbPath);
+      resultImg.classList.remove("hidden");
+      resultPlaceholder.classList.add("hidden");
+      eraseResultCanvas.classList.add("hidden");
+      resultFrame.classList.remove("paint-active");
+      resultModePill.classList.add("hidden");
+      setResultActionsEnabled(true);
     } else {
       currentResultPath = null;
       hasCutoutResult = false;
       resultImg.src = "";
       resultImg.classList.add("hidden");
       resultPlaceholder.classList.remove("hidden");
+      eraseResultCanvas.classList.add("hidden");
+      resultFrame.classList.remove("paint-active");
+      resultModePill.classList.add("hidden");
       setResultActionsEnabled(false);
     }
     setStatus("Erase undone.");
@@ -4136,59 +4418,59 @@ async function undoErase() {
   }
 }
 
-eraseCanvas.addEventListener("pointerdown", (e) => {
-  if (!eraseActive || eraseBusy || spacePanHeld || e.button !== 0) return;
-  eraseCanvas.setPointerCapture(e.pointerId);
+function attachEraseCanvasHandlers(canvas: HTMLCanvasElement, refImg: HTMLImageElement) {
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!eraseActive || eraseBusy || spacePanHeld || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
 
-  const rect = eraseCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
-  const diameter = Number(eraseBrushSize.value);
-  // The brush ring is a fixed size on screen, so zooming in makes it cover fewer photo pixels.
-  const radius = (diameter / 2 / zoom) * (currentImageWidth / Math.max(1, originalImg.offsetWidth));
+    const rect = canvas.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const fy = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const diameter = Number(eraseBrushSize.value);
+    const radius = (diameter / 2 / zoom) * (currentImageWidth / Math.max(1, refImg.offsetWidth));
 
-  eraseActiveStroke = { radius, points: [[fx * currentImageWidth, fy * currentImageHeight]] };
-  eraseActiveOverlay = { erase: true, width: diameter / zoom, points: [[fx * eraseCanvas.width, fy * eraseCanvas.height]] };
-  eraseOverlay.push(eraseActiveOverlay);
-  redrawEraseOverlay();
-  updateEraseButtons();
-});
+    eraseActiveStroke = { radius, points: [[fx * currentImageWidth, fy * currentImageHeight]] };
+    redrawEraseOverlay();
+    updateEraseButtons();
+  });
 
-eraseCanvas.addEventListener("pointermove", (e) => {
-  if (isPanningPreview || spacePanHeld) {
-    brushCursor.classList.add("hidden");
-    return;
-  }
-  brushCursor.classList.remove("hidden");
-  brushCursor.style.left = `${e.clientX}px`;
-  brushCursor.style.top = `${e.clientY}px`;
+  canvas.addEventListener("pointermove", (e) => {
+    if (isPanningPreview || spacePanHeld) {
+      brushCursor.classList.add("hidden");
+      return;
+    }
+    brushCursor.classList.remove("hidden");
+    brushCursor.style.left = `${e.clientX}px`;
+    brushCursor.style.top = `${e.clientY}px`;
 
-  if (!eraseActiveStroke || !eraseActiveOverlay || !eraseCanvas.hasPointerCapture(e.pointerId)) return;
-  const rect = eraseCanvas.getBoundingClientRect();
-  const fx = (e.clientX - rect.left) / rect.width;
-  const fy = (e.clientY - rect.top) / rect.height;
+    if (!eraseActiveStroke || !canvas.hasPointerCapture(e.pointerId)) return;
+    const rect = canvas.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const fy = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const ix = fx * currentImageWidth;
+    const iy = fy * currentImageHeight;
+    const last = eraseActiveStroke.points[eraseActiveStroke.points.length - 1];
+    if (Math.hypot(ix - last[0], iy - last[1]) < 1.0) return;
 
-  const cx = fx * eraseCanvas.width;
-  const cy = fy * eraseCanvas.height;
-  const last = eraseActiveOverlay.points[eraseActiveOverlay.points.length - 1];
-  if (Math.hypot(cx - last[0], cy - last[1]) < 0.5) return;
+    eraseActiveStroke.points.push([ix, iy]);
+    redrawEraseOverlay();
+  });
 
-  eraseActiveStroke.points.push([fx * currentImageWidth, fy * currentImageHeight]);
-  eraseActiveOverlay.points.push([cx, cy]);
-  redrawEraseOverlay();
-});
+  const endStroke = () => {
+    if (!eraseActiveStroke) return;
+    erasePending.push(eraseActiveStroke);
+    eraseActiveStroke = null;
+    redrawEraseOverlay();
+    updateEraseButtons();
+  };
 
-function endEraseStroke() {
-  if (!eraseActiveStroke) return;
-  erasePending.push(eraseActiveStroke);
-  eraseActiveStroke = null;
-  eraseActiveOverlay = null;
-  updateEraseButtons();
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+  canvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
 }
 
-eraseCanvas.addEventListener("pointerup", endEraseStroke);
-eraseCanvas.addEventListener("pointercancel", endEraseStroke);
-eraseCanvas.addEventListener("pointerleave", () => brushCursor.classList.add("hidden"));
+attachEraseCanvasHandlers(eraseCanvas, originalImg);
+attachEraseCanvasHandlers(eraseResultCanvas, resultImg);
 
 eraseBrushSize.addEventListener("input", updateEraseCursor);
 eraseUndoBtn.addEventListener("click", () => void undoErase());
@@ -4231,17 +4513,27 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ---------- Preview zoom & pan ----------
-// Both preview panes share one zoom level and pan offset so the original and
-// the result always show the same region. Middle-click drag (and Space + drag)
-// pans in every mode, including while Refine Cutout or Erase Object is active.
+// Scroll wheel zooms both panes in sync; middle-click drag (and Space + drag)
+// pans in every mode. When zoomed in, a Reset Zoom pill overlays the top-right
+// corner of whichever pane (Original or Result) the cursor is hovering over.
 
 let zoom = 1;
 let panX = 0;
 let panY = 0;
 let spacePanHeld = false;
 let isPanningPreview = false;
+let hoveredPane: "original" | "result" = "result";
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 16;
+
+function syncZoomResetOverlays() {
+  const zoomed = zoom > MIN_ZOOM + 1e-4;
+  const label = `${Math.round(zoom * 100)}% \u00b7 Reset`;
+  originalZoomResetBtn.textContent = label;
+  resultZoomResetBtn.textContent = label;
+  originalZoomResetBtn.classList.toggle("hidden", !zoomed || hoveredPane !== "original");
+  resultZoomResetBtn.classList.toggle("hidden", !zoomed || hoveredPane !== "result");
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.code !== "Space") return;
@@ -4274,15 +4566,10 @@ function applyZoom() {
   refineCanvas.style.transform = t;
   refineDropCanvas.style.transform = t;
   eraseCanvas.style.transform = t;
-  compareImg.style.transform = t;
-  zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
-  const atMin = zoom <= MIN_ZOOM + 1e-4;
-  const atMax = zoom >= MAX_ZOOM - 1e-4;
-  zoomOutBtn.disabled = atMin;
-  zoomResetBtn.disabled = atMin;
-  zoomInBtn.disabled = atMax;
+  eraseResultCanvas.style.transform = t;
   originalFrame.classList.toggle("zoomed", zoom > 1);
   resultFrame.classList.toggle("zoomed", zoom > 1);
+  syncZoomResetOverlays();
 }
 
 function setZoom(next: number, anchorX = 0, anchorY = 0) {
@@ -4312,11 +4599,20 @@ function frameCenterOffset(frame: HTMLElement, e: MouseEvent | WheelEvent) {
   return { x: e.clientX - rect.left - rect.width / 2, y: e.clientY - rect.top - rect.height / 2 };
 }
 
-for (const frame of [originalFrame, resultFrame]) {
+for (const [paneName, frame] of [
+  ["original", originalFrame],
+  ["result", resultFrame],
+] as const) {
+  frame.addEventListener("mouseenter", () => {
+    hoveredPane = paneName;
+    syncZoomResetOverlays();
+  });
+
   frame.addEventListener(
     "wheel",
     (e) => {
       e.preventDefault();
+      hoveredPane = paneName;
       const { x, y } = frameCenterOffset(frame, e);
       setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), x, y);
     },
@@ -4338,13 +4634,13 @@ for (const frame of [originalFrame, resultFrame]) {
   let startPanY = 0;
 
   frame.addEventListener("mousedown", (e) => {
+    if ((e.target as HTMLElement)?.closest?.(".zoom-reset-overlay")) return;
     if (e.button === 1) {
       e.preventDefault(); // prevent Windows middle-click autoscroll icon even at 100% zoom
       if (zoom <= 1) return;
     } else if (e.button === 0) {
       if (zoom <= 1) return;
       if ((touchupActive || eraseActive) && !spacePanHeld) return;
-      if ((e.target as HTMLElement).id === "compareSlider") return;
     } else {
       return;
     }
@@ -4376,9 +4672,14 @@ for (const frame of [originalFrame, resultFrame]) {
   });
 }
 
-zoomInBtn.addEventListener("click", () => setZoom(zoom * 1.5));
-zoomOutBtn.addEventListener("click", () => setZoom(zoom / 1.5));
-zoomResetBtn.addEventListener("click", () => resetZoom());
+for (const btn of [originalZoomResetBtn, resultZoomResetBtn]) {
+  btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  btn.addEventListener("mousedown", (e) => e.stopPropagation());
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetZoom();
+  });
+}
 
 // ---------- PhotoCraft integration (model-agnostic) ----------
 
@@ -4566,14 +4867,14 @@ function syncPhotoCraftEditContext() {
   } else {
     exportBtn.classList.remove("btn-ghost");
     exportBtn.classList.add("btn-primary");
-    exportBtn.textContent = `Export ${FORMAT_LABELS[exportOptions.format]}`;
+    exportBtn.textContent = `Save ${FORMAT_LABELS[exportOptions.format]}`;
   }
 }
 
 function activePhotoCraftModelLabel(): string {
   const opt = modelSelect.options[modelSelect.selectedIndex];
   const text = opt?.textContent?.trim();
-  return text && !text.toLowerCase().includes("more models") ? text : "";
+  return text || "";
 }
 
 function syncPhotoCraftApplyButtons(hasResult: boolean) {
@@ -4582,14 +4883,24 @@ function syncPhotoCraftApplyButtons(hasResult: boolean) {
   pcApplyCutoutBtn.classList.toggle("hidden", !show);
   const canApply = hasResult && pcStatus.state === "connected" && !pcBusy;
   pcApplyMaskBtn.disabled = !canApply || !hasCutoutResult;
-  pcApplyMaskBtn.title = hasResult && !hasCutoutResult
-    ? "Run Remove Background first to apply a layer mask"
-    : "Apply cutout alpha as a non-destructive Layer Mask in PhotoCraft";
+  setTip(
+    pcApplyMaskBtn,
+    !hasResult
+      ? "Remove background first to apply a layer mask"
+      : !hasCutoutResult
+        ? "Remove background first to apply a layer mask"
+        : "Apply cutout alpha as a non-destructive Layer Mask in PhotoCraft",
+  );
   pcApplyCutoutBtn.disabled = !canApply;
   pcApplyCutoutBtn.textContent = hasCutoutResult ? "Apply as Cutout" : "Apply as Layer";
-  pcApplyCutoutBtn.title = hasCutoutResult
-    ? "Create a new transparent Cutout Layer above the active layer in PhotoCraft"
-    : "Create a new layer with this result above the active layer in PhotoCraft";
+  setTip(
+    pcApplyCutoutBtn,
+    !hasResult
+      ? "Remove background or erase first"
+      : hasCutoutResult
+        ? "Create a new transparent Cutout Layer above the active layer in PhotoCraft"
+        : "Create a new layer with this result above the active layer in PhotoCraft",
+  );
 }
 
 function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean, hasExe: boolean) {
@@ -4649,9 +4960,12 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
   pcDropInstallPluginsBtn.disabled = pcBusy;
   const hasInstalledPlugins = p.installedCount > 0 || !!p.installedFolder || p.liveRegistered;
   pcUninstallPluginsBtn.disabled = pcBusy || !hasInstalledPlugins;
-  pcUninstallPluginsBtn.title = hasInstalledPlugins
-    ? "Remove our 3 menu plug-in .wasm files and unregister them from PhotoCraft"
-    : "No menu plug-ins are currently installed";
+  setTip(
+    pcUninstallPluginsBtn,
+    hasInstalledPlugins
+      ? "Remove our 3 menu plug-in .wasm files and unregister them from PhotoCraft"
+      : "No menu plug-ins are currently installed",
+  );
 
   renderWelcomePhotoCraft();
 }
@@ -5094,6 +5408,7 @@ async function dismissWelcomeModal(applyChoices: boolean) {
       currentModelKey = welcomeSelectedModel;
       modelSelect.value = welcomeSelectedModel;
       window.localStorage.setItem(MODEL_STORAGE_KEY, welcomeSelectedModel);
+      syncRemoveBgModelTip();
     }
     await savePhotoCraftConfigPatch({
       minimizeToTray: welcomeMinimizeToTray,

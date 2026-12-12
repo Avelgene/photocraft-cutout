@@ -410,15 +410,29 @@ pub(crate) fn resolve_refiner_path(app: &tauri::AppHandle) -> PathBuf {
 /// deleted when a new image is opened.
 static ERASED_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Removes what the user painted over from a photo and fills the gap, with
-/// the object-eraser model. The photo passed in is never changed: the result
-/// is a new PNG file, whose path is returned.
+/// Result of running Object Eraser (`erase_objects`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EraseResult {
+    rgb_path: String,
+    cutout_path: Option<String>,
+    re_cut_edges: bool,
+}
+
+/// Removes painted objects with LaMa inpainting. Always writes the full erased
+/// RGB photo (`rgb_path`). When `cutout_path` is provided (a cutout already
+/// exists), updates the cutout's RGB while preserving its alpha silhouette—and
+/// if any stroke crosses the cutout boundary, locally re-cuts only the padded
+/// crop around the painted region so protruding objects disappear cleanly
+/// without disturbing Refine Cutout edits elsewhere.
 #[tauri::command]
 async fn erase_objects(
     app: tauri::AppHandle,
     path: String,
     strokes: Vec<eraser::EraseStroke>,
-) -> Result<String, AppError> {
+    cutout_path: Option<String>,
+    model: Option<String>,
+) -> Result<EraseResult, AppError> {
     if strokes.is_empty() {
         return Err(AppError::Io("Paint over the object you want to remove first.".into()));
     }
@@ -430,29 +444,65 @@ async fn erase_objects(
         ));
     }
 
+    let cutout_spec = if cutout_path.is_some() {
+        resolve_model_spec(&app, model.as_deref()).ok()
+    } else {
+        None
+    };
+
     tauri::async_runtime::spawn_blocking(move || {
         let _priority = priority::lower_while_running();
         memstat::log_memory("erase: start");
         let start = Instant::now();
 
         let loaded = image_ops::load_image(&path)?;
-        let photo = eraser::erase(&model_path, &loaded.image, &strokes)?;
+        let (photo, erase_mask) = eraser::erase_with_mask(&model_path, &loaded.image, &strokes)?;
         drop(loaded);
 
         let dir = results_dir(&app)?.join("erased");
         std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
         let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let new_path = dir.join(format!("erased-{}-{n}.png", std::process::id()));
+        let rgb_path = dir.join(format!("erased-{}-{n}.png", std::process::id()));
 
-        DynamicImage::ImageRgb8(photo)
-            .save_with_format(&new_path, image::ImageFormat::Png)
+        DynamicImage::ImageRgb8(photo.clone())
+            .save_with_format(&rgb_path, image::ImageFormat::Png)
             .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
 
         if let Ok(mut files) = ERASED_FILES.lock() {
-            files.push(new_path.clone());
+            files.push(rgb_path.clone());
         }
 
-        memstat::log_line(&format!("[perf] erase took {:?}", start.elapsed()));
+        let mut out_cutout_path: Option<String> = None;
+        let mut re_cut_edges = false;
+
+        if let Some(cp) = cutout_path.filter(|p| std::path::Path::new(p).exists()) {
+            let mut cutout = image::open(&cp)
+                .map_err(|e| AppError::DecodeFailed(format!("cutout image: {e}")))?
+                .to_rgba8();
+            refiner::apply_rgb_preserving_alpha(&photo, &mut cutout);
+            if refiner::stroke_crosses_cutout_boundary(&erase_mask, &cutout) {
+                if let Some(ref spec) = cutout_spec {
+                    refiner::recut_erased_crop(spec, &photo, &mut cutout, &erase_mask)?;
+                    re_cut_edges = true;
+                }
+            }
+            let cn = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let cutout_file = dir.join(format!("erased-cutout-{}-{cn}.png", std::process::id()));
+            DynamicImage::ImageRgba8(cutout)
+                .save_with_format(&cutout_file, image::ImageFormat::Png)
+                .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
+            if let Ok(mut files) = ERASED_FILES.lock() {
+                files.push(cutout_file.clone());
+            }
+            out_cutout_path = Some(cutout_file.display().to_string());
+        }
+
+        memstat::log_line(&format!(
+            "[perf] erase took {:?} (cutout_preserved={}, re_cut_edges={})",
+            start.elapsed(),
+            out_cutout_path.is_some(),
+            re_cut_edges
+        ));
         memstat::log_memory("erase: end");
 
         // Low-memory mode: free the eraser model right away.
@@ -460,7 +510,11 @@ async fn erase_objects(
             inference::unload_all();
         }
 
-        Ok(new_path.display().to_string())
+        Ok(EraseResult {
+            rgb_path: rgb_path.display().to_string(),
+            cutout_path: out_cutout_path,
+            re_cut_edges,
+        })
     })
     .await
     .map_err(|e| AppError::Io(format!("erase task panicked: {e}")))?

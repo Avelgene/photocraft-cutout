@@ -17,7 +17,7 @@
 use std::path::Path;
 
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, RgbImage, RgbaImage};
+use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::Deserialize;
 
 use crate::inference::{self, ModelSpec};
@@ -724,9 +724,192 @@ fn resize_rect_mask(src: &[f32], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32)
     out
 }
 
+/// Copies RGB pixels from `erased_rgb` into `cutout` while keeping `cutout`'s
+/// exact existing alpha channel (including any Refine Cutout edits) intact.
+pub fn apply_rgb_preserving_alpha(erased_rgb: &RgbImage, cutout: &mut RgbaImage) {
+    let (w, h) = cutout.dimensions();
+    let (ew, eh) = erased_rgb.dimensions();
+    let mw = w.min(ew);
+    let mh = h.min(eh);
+    for y in 0..mh {
+        for x in 0..mw {
+            let src = erased_rgb.get_pixel(x, y);
+            let dst = cutout.get_pixel_mut(x, y);
+            dst[0] = src[0];
+            dst[1] = src[1];
+            dst[2] = src[2];
+        }
+    }
+}
+
+/// Returns true when the painted erase stroke overlaps BOTH foreground
+/// (`alpha > 20`) and transparent background (`alpha < 235`), meaning the user
+/// erased across the cutout silhouette boundary and the local crop should be
+/// re-cut rather than strictly preserving the old silhouette.
+pub fn stroke_crosses_cutout_boundary(erase_mask: &GrayImage, cutout: &RgbaImage) -> bool {
+    let (w, h) = cutout.dimensions();
+    let (mw, mh) = erase_mask.dimensions();
+    let cw = w.min(mw);
+    let ch = h.min(mh);
+    let mut saw_fg = false;
+    let mut saw_bg = false;
+    for y in 0..ch {
+        for x in 0..cw {
+            if erase_mask.get_pixel(x, y)[0] > 0 {
+                let a = cutout.get_pixel(x, y)[3];
+                if a > 20 {
+                    saw_fg = true;
+                }
+                if a < 235 {
+                    saw_bg = true;
+                }
+                if saw_fg && saw_bg {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Re-runs the active background-removal model only on a context-padded local
+/// crop around `erase_mask` on `erased_rgb`, and smoothly blends the updated
+/// alpha into `cutout` ONLY inside the feathered erase neighborhood so Refine
+/// Cutout edits everywhere else stay untouched.
+pub fn recut_erased_crop(
+    spec: &ModelSpec,
+    erased_rgb: &RgbImage,
+    cutout: &mut RgbaImage,
+    erase_mask: &GrayImage,
+) -> Result<(), AppError> {
+    let (w, h) = cutout.dimensions();
+    let (mw, mh) = erase_mask.dimensions();
+    let cw_all = w.min(mw);
+    let ch_all = h.min(mh);
+
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for y in 0..ch_all {
+        for x in 0..cw_all {
+            if erase_mask.get_pixel(x, y)[0] > 0 {
+                bounds = Some(match bounds {
+                    None => (x, y, x, y),
+                    Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x), b.max(y)),
+                });
+            }
+        }
+    }
+    let Some(bounds) = bounds else {
+        return Ok(());
+    };
+
+    let (cx, cy, cw, ch) = plan_refine_crop(w, h, bounds);
+    let (cwu, chu) = (cw as usize, ch as usize);
+    let crop_rgb = imageops::crop_imm(erased_rgb, cx, cy, cw, ch).to_image();
+
+    let input_size = inference::effective_input_size(spec);
+    let resized = imageops::resize(&crop_rgb, input_size, input_size, FilterType::Triangle);
+    let raw_mask = if input_size == spec.input_size {
+        inference::run_inference(spec, &resized)?
+    } else {
+        let mut reduced = spec.clone();
+        reduced.input_size = input_size;
+        match inference::run_inference(&reduced, &resized) {
+            Ok(mask) => mask,
+            Err(_) => {
+                inference::mark_native_only(&spec.path);
+                let full_resized = imageops::resize(
+                    &crop_rgb,
+                    spec.input_size,
+                    spec.input_size,
+                    FilterType::Triangle,
+                );
+                inference::run_inference(spec, &full_resized)?
+            }
+        }
+    };
+    let mask_dim = if raw_mask.len() == (input_size * input_size) as usize {
+        input_size
+    } else {
+        spec.input_size
+    };
+    let local_ai = image_ops::resize_mask_to(&raw_mask, mask_dim, cw, ch);
+
+    // Snap edges to the newly erased RGB guide using fast O(N) Guided Filter.
+    let n = cwu * chu;
+    let mut guide_luma = vec![0.0f32; n];
+    for (i, px) in crop_rgb.pixels().enumerate() {
+        guide_luma[i] =
+            (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) / 255.0;
+    }
+    let gf_r = ((cw.max(ch) as f32 * 0.015).round() as usize).clamp(4, 14);
+    let snapped = guided_filter(&guide_luma, &local_ai, cwu, chu, gf_r, 0.002);
+
+    // Build feathered influence field strictly around the painted erase mask.
+    let mut local_mask = vec![0u8; n];
+    for y in 0..ch {
+        let row = y as usize * cwu;
+        for x in 0..cw {
+            local_mask[row + x as usize] = erase_mask.get_pixel(cx + x, cy + y)[0];
+        }
+    }
+    let feather = ((cw.max(ch) as f32 * 0.03).round() as usize).clamp(6, 28);
+    let influence = build_influence_field(&local_mask, cwu, chu, feather);
+
+    for y in 0..ch {
+        let row = y as usize * cwu;
+        for x in 0..cw {
+            let idx = row + x as usize;
+            let w_inf = influence[idx].clamp(0.0, 1.0);
+            if w_inf <= 0.001 {
+                continue;
+            }
+            let px = cutout.get_pixel_mut(cx + x, cy + y);
+            let old_a = px[3] as f32 / 255.0;
+            let new_a = snapped[idx].clamp(0.0, 1.0);
+            let blended = old_a + (new_a - old_a) * w_inf;
+            px[3] = (blended * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erase_boundary_detection_and_alpha_preservation() {
+        let mut cutout = RgbaImage::from_pixel(40, 40, image::Rgba([10, 20, 30, 0]));
+        for y in 10..30 {
+            for x in 10..30 {
+                cutout.put_pixel(x, y, image::Rgba([10, 20, 30, 255]));
+            }
+        }
+
+        // Stroke completely inside subject -> does NOT cross boundary
+        let mut inner_mask = GrayImage::new(40, 40);
+        for y in 14..20 {
+            for x in 14..20 {
+                inner_mask.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+        assert!(!stroke_crosses_cutout_boundary(&inner_mask, &cutout));
+
+        // Stroke straddling edge (x=8..14) -> crosses boundary
+        let mut edge_mask = GrayImage::new(40, 40);
+        for y in 14..20 {
+            for x in 8..14 {
+                edge_mask.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+        assert!(stroke_crosses_cutout_boundary(&edge_mask, &cutout));
+
+        // Applying erased RGB preserves exact alpha silhouette
+        let erased_rgb = RgbImage::from_pixel(40, 40, image::Rgb([200, 150, 100]));
+        apply_rgb_preserving_alpha(&erased_rgb, &mut cutout);
+        assert_eq!(cutout.get_pixel(15, 15).0, [200, 150, 100, 255]);
+        assert_eq!(cutout.get_pixel(2, 2).0, [200, 150, 100, 0]);
+    }
 
     #[test]
     fn plan_refine_crop_stays_inside_image_bounds() {

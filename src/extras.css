@@ -998,16 +998,8 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-}
-
-.workspace-footer .status-text {
-  flex: 1;
-  text-align: center;
-  min-width: 60px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .vitmatte-notice {
@@ -1120,17 +1112,17 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
-/* ---------- Unified Single-Row Top Bar (No Duplicate OS Title) ---------- */
+/* ---------- Unified 3-Column Top Bar (Clear + File | Status | PhotoCraft + Settings) ---------- */
 
 .app-topbar {
   position: relative;
   z-index: 20;
-  min-height: 48px;
-  display: flex;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 8px 20px;
+  padding: 6px 18px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -1140,20 +1132,53 @@ select:focus-visible {
   background: transparent;
   border-bottom-color: transparent;
   padding-bottom: 0;
-  min-height: 44px;
+  min-height: 42px;
 }
 
-.app-topbar-main {
-  flex: 1;
+.app-topbar-left {
   min-width: 0;
   display: flex;
   align-items: center;
+  justify-self: start;
+  max-width: 100%;
 }
 
-.app-topbar-main .workspace-toolbar {
+.app-topbar-left .workspace-toolbar {
   width: 100%;
   margin: 0;
   padding: 0;
+  gap: 10px;
+}
+
+.app-topbar-left .file-meta {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.btn-clear-workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.app-topbar-center {
+  min-width: 0;
+  max-width: 38vw;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-topbar-center .status-text {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .app-topbar-utility {
@@ -1161,32 +1186,17 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  justify-self: end;
 }
 
 .app {
-  padding-top: 12px;
+  padding: 10px 18px 12px;
 }
 
-/* ---------- Center Divider (Zoom / Compare / Transform) ---------- */
+/* ---------- Side-by-Side Canvas & Hover Reset Zoom Pill ---------- */
 
-.divider-rule {
-  width: 18px;
-  height: 1px;
-  background: var(--border);
-  margin: 3px 0;
-  flex-shrink: 0;
-}
-
-.zoom-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-.zoom-btn.active {
-  background: var(--accent-dim);
-  border-color: var(--accent);
-  color: var(--accent);
+.canvas-row {
+  gap: 12px;
 }
 
 .pane-frame.panning,
@@ -1194,13 +1204,69 @@ select:focus-visible {
   cursor: grabbing !important;
 }
 
+.zoom-reset-overlay {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 12;
+  appearance: none;
+  border: 1px solid var(--border-hover);
+  background: rgba(15, 17, 21, 0.78);
+  color: #f3f5f8;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.zoom-reset-overlay:hover {
+  background: rgba(15, 17, 21, 0.92);
+  border-color: var(--accent);
+}
+
+:root[data-theme="light"] .zoom-reset-overlay {
+  background: rgba(255, 255, 255, 0.88);
+  color: #14171f;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .zoom-reset-overlay:hover {
+  background: #ffffff;
+  border-color: var(--accent);
+}
+
 /* ---------- Footer EDIT & EXPORT Grouped Surfaces ---------- */
+
+.workspace-footer {
+  gap: 10px;
+}
+
+.footer-left,
+.footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-left > .btn,
+.footer-right > .btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  height: 30px;
+  white-space: nowrap;
+}
 
 .footer-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 10px;
+  gap: 5px;
+  padding: 3px 5px 3px 8px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-1);
@@ -1212,13 +1278,56 @@ select:focus-visible {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-2);
-  padding-right: 4px;
+  padding-right: 3px;
   user-select: none;
 }
 
 .footer-group .btn {
-  padding: 6px 11px;
-  font-size: 12.5px;
+  padding: 5px 9px;
+  font-size: 12px;
+  height: 30px;
+  white-space: nowrap;
+}
+
+.footer-group-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.footer-group .btn-icon-footer {
+  width: 28px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-icon-footer.active,
+.export-options-btn.has-style {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 1120px) {
+  .footer-group-label,
+  .copy-btn-extra {
+    display: none;
+  }
+  .footer-group {
+    padding-left: 5px;
+  }
+}
+
+@media (max-width: 960px) {
+  .workspace-footer {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
 }
 
 /* ---------- Preset Split Button & Drop-up Menu ---------- */
@@ -1693,4 +1802,187 @@ select:focus-visible {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 2px;
+}
+
+/* ---------- Inline Active Model Selector in Settings > Models ---------- */
+
+.model-select-compact {
+  max-width: 190px;
+  padding: 4px 24px 4px 9px;
+  font-size: 12px;
+  height: 28px;
+}
+
+.models-hw-sub {
+  display: block;
+  margin-top: -4px;
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* ---------- Directional Outer / Inner Shadow & Compass Angle Dial ---------- */
+
+.shadow-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shadow-controls-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shadow-mode-toggle {
+  padding: 2px;
+}
+
+.shadow-mode-toggle .theme-option {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.shadow-dial-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: opacity 0.14s ease;
+}
+
+.shadow-dial-wrap.disabled {
+  opacity: 0.42;
+}
+
+.shadow-angle-dial {
+  appearance: none;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.shadow-angle-dial:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--bg-3);
+}
+
+.shadow-angle-dial:active:not(:disabled) {
+  cursor: grabbing;
+  border-color: var(--accent);
+}
+
+.shadow-angle-dial:disabled {
+  cursor: not-allowed;
+}
+
+.shadow-angle-dial .dial-ring {
+  fill: none;
+  stroke: var(--border-hover);
+  stroke-width: 1.2;
+}
+
+.shadow-angle-dial .dial-tick {
+  stroke: var(--text-2);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.shadow-angle-dial .dial-tick-default {
+  stroke: var(--text-0);
+  stroke-width: 2;
+  opacity: 0.95;
+}
+
+.shadow-angle-dial .dial-needle {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.shadow-angle-dial .dial-center {
+  fill: var(--accent);
+}
+
+.shadow-angle-readout {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 28px;
+  text-align: right;
+  user-select: none;
+}
+
+/* ---------- Shared Style Presets Footer Bar ---------- */
+
+.style-presets-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+}
+
+.style-presets-bar .settings-label {
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.style-preset-select {
+  width: 145px;
+  flex-shrink: 0;
+  height: 29px;
+  padding: 3px 24px 3px 8px;
+  font-size: 12px;
+}
+
+.style-preset-input {
+  flex: 1;
+  min-width: 0;
+  height: 29px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+/* ---------- Custom Floating Hover Tooltip (Works on Enabled & Disabled Buttons) ---------- */
+
+.ui-tooltip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(18, 21, 28, 0.96);
+  color: #f3f5f8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-weight: 500;
+  pointer-events: none;
+  white-space: normal;
+  transition: opacity 0.1s ease;
+}
+
+.ui-tooltip.hidden {
+  display: none !important;
+}
+
+:root[data-theme="light"] .ui-tooltip {
+  background: rgba(20, 23, 31, 0.94);
+  color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.2);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.22);
 }

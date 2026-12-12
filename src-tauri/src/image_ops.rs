@@ -311,28 +311,49 @@ fn fit_to_canvas(src: &RgbaImage, cw: u32, ch: u32, fx: &Effects) -> RgbaImage {
     canvas
 }
 
-/// Adds a soft drop shadow underneath the cutout, using the cutout's own
-/// alpha as the shape. `strength` (1-100) controls how big, soft and dark it
-/// is. The shadow is black, so only the cutout's own colors show through.
-fn add_shadow(img: &mut RgbaImage, strength: u8) {
+/// Adds a soft directional outer or inner shadow using the cutout's alpha as
+/// the shape. `strength` (1-100) controls blur radius, offset distance, and
+/// opacity; `angle_deg` is screen-space degrees (`0` = right, `90` = straight
+/// down [default], `180` = left, `270` = up). When `inner` is true, the shadow
+/// is cast *inside* the cutout silhouette for a recessed/embedded look.
+fn add_shadow(img: &mut RgbaImage, strength: u8, angle_deg: f32, inner: bool) {
     let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return;
+    }
     let (wu, hu) = (w as usize, h as usize);
     let s = strength.min(100) as f32 / 100.0;
     let longest = w.max(h) as f32;
 
     let blur = ((0.006 + 0.03 * s) * longest).round().max(1.0) as usize;
-    let offset = (blur as f32 * 0.6).round() as usize;
+    let offset = (blur as f32 * 0.6).round();
+    let rad = angle_deg.to_radians();
+    let dx = (offset * rad.cos()).round() as i32;
+    let dy = (offset * rad.sin()).round() as i32;
     let opacity = 0.25 + 0.35 * s;
 
-    // The shadow's shape: the cutout's alpha channel moved down a little.
     let mut shadow = vec![0u8; wu * hu];
     {
         let raw = img.as_raw();
-        for y in offset..hu {
-            let src_row = (y - offset) * wu;
-            let dst_row = y * wu;
-            for x in 0..wu {
-                shadow[dst_row + x] = raw[(src_row + x) * 4 + 3];
+        let wi = w as i32;
+        let hi = h as i32;
+        for y in 0..hi {
+            let sy = y - dy;
+            let dst_row = y as usize * wu;
+            for x in 0..wi {
+                let sx = x - dx;
+                if inner {
+                    // For inner shadow, outside the cutout (including beyond canvas
+                    // edges) acts as the occluder casting shadow inward along (dx, dy).
+                    let occ = if sx >= 0 && sx < wi && sy >= 0 && sy < hi {
+                        255u8.saturating_sub(raw[(sy as usize * wu + sx as usize) * 4 + 3])
+                    } else {
+                        255u8
+                    };
+                    shadow[dst_row + x as usize] = occ;
+                } else if sx >= 0 && sx < wi && sy >= 0 && sy < hi {
+                    shadow[dst_row + x as usize] = raw[(sy as usize * wu + sx as usize) * 4 + 3];
+                }
             }
         }
     }
@@ -340,21 +361,37 @@ fn add_shadow(img: &mut RgbaImage, strength: u8) {
     box_blur(&mut shadow, wu, hu, blur);
     box_blur(&mut shadow, wu, hu, blur);
 
-    for (i, px) in img.pixels_mut().enumerate() {
-        let sa = shadow[i] as f32 / 255.0 * opacity;
-        if sa <= 0.0 {
-            continue;
+    if inner {
+        for (i, px) in img.pixels_mut().enumerate() {
+            if px[3] == 0 {
+                continue;
+            }
+            let sa = (shadow[i] as f32 / 255.0 * opacity).clamp(0.0, 1.0);
+            if sa <= 0.0 {
+                continue;
+            }
+            let keep = 1.0 - sa;
+            px[0] = (px[0] as f32 * keep).round().clamp(0.0, 255.0) as u8;
+            px[1] = (px[1] as f32 * keep).round().clamp(0.0, 255.0) as u8;
+            px[2] = (px[2] as f32 * keep).round().clamp(0.0, 255.0) as u8;
         }
-        let a = px[3] as f32 / 255.0;
-        let out_a = a + sa * (1.0 - a);
-        if out_a <= 0.0 {
-            continue;
+    } else {
+        for (i, px) in img.pixels_mut().enumerate() {
+            let sa = shadow[i] as f32 / 255.0 * opacity;
+            if sa <= 0.0 {
+                continue;
+            }
+            let a = px[3] as f32 / 255.0;
+            let out_a = a + sa * (1.0 - a);
+            if out_a <= 0.0 {
+                continue;
+            }
+            let k = a / out_a;
+            px[0] = (px[0] as f32 * k).round() as u8;
+            px[1] = (px[1] as f32 * k).round() as u8;
+            px[2] = (px[2] as f32 * k).round() as u8;
+            px[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
         }
-        let k = a / out_a;
-        px[0] = (px[0] as f32 * k).round() as u8;
-        px[1] = (px[1] as f32 * k).round() as u8;
-        px[2] = (px[2] as f32 * k).round() as u8;
-        px[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
     }
 }
 
@@ -374,10 +411,9 @@ pub struct Effects {
     /// backwards compatibility with older saved presets.
     pub canvas_width: Option<u32>,
     pub canvas_height: Option<u32>,
-    /// Proportional output scaling as a percentage (10-400; 100 or None = original size).
+    /// Proportional output scaling as a percentage (10-100; 100 or None = original size).
     pub scale_percent: Option<u32>,
-    /// Optional explicit output width/height in pixels. Always scaled proportionally
-    /// without stretching/warping the source aspect ratio.
+    /// Optional explicit output width/height in pixels (clamped to native size, downscaling only).
     pub target_width: Option<u32>,
     pub target_height: Option<u32>,
     /// Where the subject sits on the canvas (only used with a canvas size).
@@ -393,6 +429,10 @@ pub struct Effects {
     pub subject_y: i32,
     /// Drop shadow strength, 0 (off) to 100.
     pub shadow: u8,
+    /// Shadow direction angle in degrees (0=right, 90=down [default], 180=left, 270=up).
+    pub shadow_angle: Option<f32>,
+    /// Shadow mode: "outer" (default) or "inner" (recessed embed).
+    pub shadow_mode: String,
     /// Trim the empty space around the subject (ignored when a canvas size is set).
     pub auto_crop: bool,
     /// Brightness, contrast and saturation, each -100 to 100. 0 = unchanged.
@@ -833,8 +873,8 @@ pub fn flatten_over_blur(rgba: &RgbaImage, original: &DynamicImage, fx: &Effects
     composite_over(rgba, &make_blur_backdrop(original, fx, w, h))
 }
 
-/// Proportionally resizes `rgba` according to `fx.target_width`, `fx.target_height`,
-/// or `fx.scale_percent` without ever stretching/warping the source aspect ratio.
+/// Proportionally downscales `rgba` according to `fx.target_width`, `fx.target_height`,
+/// or `fx.scale_percent` without ever stretching or upscaling past 100% native size.
 fn scale_proportional(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 || !fx.has_scaling() {
@@ -842,21 +882,21 @@ fn scale_proportional(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
     }
 
     let (nw, nh) = if let Some(tw) = fx.target_width.filter(|&v| v > 0) {
-        let tw = tw.clamp(1, 12_000);
+        let tw = tw.clamp(1, w);
         let nh = ((h as f64) * (tw as f64) / (w as f64))
             .round()
-            .clamp(1.0, 12_000.0) as u32;
+            .clamp(1.0, h as f64) as u32;
         (tw, nh)
     } else if let Some(th) = fx.target_height.filter(|&v| v > 0) {
-        let th = th.clamp(1, 12_000);
+        let th = th.clamp(1, h);
         let nw = ((w as f64) * (th as f64) / (h as f64))
             .round()
-            .clamp(1.0, 12_000.0) as u32;
+            .clamp(1.0, w as f64) as u32;
         (nw, th)
-    } else if let Some(pct) = fx.scale_percent.filter(|&p| p > 0 && p != 100) {
-        let factor = (pct.clamp(10, 400) as f64) / 100.0;
-        let nw = ((w as f64) * factor).round().clamp(1.0, 12_000.0) as u32;
-        let nh = ((h as f64) * factor).round().clamp(1.0, 12_000.0) as u32;
+    } else if let Some(pct) = fx.scale_percent.filter(|&p| p > 0 && p < 100) {
+        let factor = (pct.clamp(10, 100) as f64) / 100.0;
+        let nw = ((w as f64) * factor).round().clamp(1.0, w as f64) as u32;
+        let nh = ((h as f64) * factor).round().clamp(1.0, h as f64) as u32;
         (nw, nh)
     } else {
         return rgba;
@@ -888,7 +928,9 @@ pub fn shape_cutout(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
         add_outline(&mut rgba, fx.outline, color);
     }
     if fx.shadow > 0 {
-        add_shadow(&mut rgba, fx.shadow);
+        let angle = fx.shadow_angle.unwrap_or(90.0);
+        let inner = fx.shadow_mode.eq_ignore_ascii_case("inner");
+        add_shadow(&mut rgba, fx.shadow, angle, inner);
     }
     // Cropping comes last so the shadow is kept inside the cropped image.
     if canvas.is_none() && fx.auto_crop {
@@ -1122,7 +1164,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn proportional_scaling_preserves_aspect_ratio() {
+    fn proportional_scaling_preserves_aspect_ratio_and_caps_at_100_percent() {
         let src = RgbaImage::from_pixel(400, 200, image::Rgba([255, 0, 0, 255]));
 
         let half = Effects {
@@ -1139,11 +1181,103 @@ mod tests {
         let out_w = shape_cutout(src.clone(), &by_width);
         assert_eq!(out_w.dimensions(), (100, 50));
 
+        // Requests larger than native dimensions clamp to 100% (no upscaling).
         let by_height = Effects {
             target_height: Some(300),
             ..Default::default()
         };
-        let out_h = shape_cutout(src, &by_height);
-        assert_eq!(out_h.dimensions(), (600, 300));
+        let out_h = shape_cutout(src.clone(), &by_height);
+        assert_eq!(out_h.dimensions(), (400, 200));
+
+        let over_pct = Effects {
+            scale_percent: Some(200),
+            ..Default::default()
+        };
+        let out_pct = shape_cutout(src, &over_pct);
+        assert_eq!(out_pct.dimensions(), (400, 200));
+    }
+
+    #[test]
+    fn directional_outer_shadow_casts_along_angle_in_all_quadrants() {
+        let mut base = RgbaImage::from_pixel(120, 120, image::Rgba([0, 0, 0, 0]));
+        for y in 40..80 {
+            for x in 40..80 {
+                base.put_pixel(x, y, image::Rgba([240, 240, 240, 255]));
+            }
+        }
+
+        // 0 deg = shadow to the right (x > 80 brighter alpha than x < 40)
+        let right = shape_cutout(
+            base.clone(),
+            &Effects {
+                shadow: 80,
+                shadow_angle: Some(0.0),
+                shadow_mode: "outer".into(),
+                ..Default::default()
+            },
+        );
+        assert!(right.get_pixel(86, 60)[3] > right.get_pixel(34, 60)[3]);
+
+        // 90 deg = shadow straight down (y > 80 > y < 40)
+        let down = shape_cutout(
+            base.clone(),
+            &Effects {
+                shadow: 80,
+                shadow_angle: Some(90.0),
+                shadow_mode: "outer".into(),
+                ..Default::default()
+            },
+        );
+        assert!(down.get_pixel(60, 86)[3] > down.get_pixel(60, 34)[3]);
+
+        // 180 deg = shadow to the left (x < 40 > x > 80)
+        let left = shape_cutout(
+            base.clone(),
+            &Effects {
+                shadow: 80,
+                shadow_angle: Some(180.0),
+                shadow_mode: "outer".into(),
+                ..Default::default()
+            },
+        );
+        assert!(left.get_pixel(34, 60)[3] > left.get_pixel(86, 60)[3]);
+
+        // 270 deg = shadow straight up (y < 40 > y > 80)
+        let up = shape_cutout(
+            base,
+            &Effects {
+                shadow: 80,
+                shadow_angle: Some(270.0),
+                shadow_mode: "outer".into(),
+                ..Default::default()
+            },
+        );
+        assert!(up.get_pixel(60, 34)[3] > up.get_pixel(60, 86)[3]);
+    }
+
+    #[test]
+    fn directional_inner_shadow_darkens_interior_without_leaking_alpha() {
+        let mut base = RgbaImage::from_pixel(120, 120, image::Rgba([0, 0, 0, 0]));
+        for y in 30..90 {
+            for x in 30..90 {
+                base.put_pixel(x, y, image::Rgba([220, 220, 220, 255]));
+            }
+        }
+
+        // 90 deg inner shadow casts downward from top edge into interior.
+        let inner = shape_cutout(
+            base,
+            &Effects {
+                shadow: 80,
+                shadow_angle: Some(90.0),
+                shadow_mode: "inner".into(),
+                ..Default::default()
+            },
+        );
+        // Exterior stays completely transparent.
+        assert_eq!(inner.get_pixel(60, 20)[3], 0);
+        assert_eq!(inner.get_pixel(60, 100)[3], 0);
+        // Top interior edge is noticeably darker than bottom interior edge.
+        assert!(inner.get_pixel(60, 32)[0] < inner.get_pixel(60, 85)[0]);
     }
 }

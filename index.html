@@ -14,40 +14,39 @@
       <div id="appBgDim" class="app-bg-dim"></div>
     </div>
 
-    <!-- Unified top bar (no duplicate OS title; merges active workspace toolbar with PhotoCraft status + Settings) -->
+    <!-- Unified 3-column top bar: Left (Clear + file context), Center (status notes), Right (PhotoCraft + Settings) -->
     <header class="app-topbar" id="appTopbar">
-      <div class="app-topbar-main">
+      <div class="app-topbar-left">
         <!-- Single-image workspace toolbar -->
         <div id="workspaceToolbar" class="workspace-toolbar hidden">
-          <button id="imageBackBtn" class="btn btn-ghost btn-icon" aria-label="Back" title="Back">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
+          <button id="imageBackBtn" class="btn btn-cancel btn-small btn-clear-workspace" aria-label="Clear workspace" data-tip="Close image and return to start">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
             </svg>
+            <span>Clear</span>
           </button>
           <div class="file-meta">
             <div id="pcEditContext" class="pc-edit-context hidden">
               <span class="pc-edit-badge"><span class="pc-edit-dot"></span>PhotoCraft</span>
               <span id="pcEditTitle" class="pc-edit-title"></span>
-              <button id="pcUnlinkBtn" class="pc-unlink-btn" title="Detach from PhotoCraft and treat as a local image">Unlink</button>
+              <button id="pcUnlinkBtn" class="pc-unlink-btn" data-tip="Detach from PhotoCraft and edit as a local image">Unlink</button>
             </div>
             <span id="fileName" class="file-name">&mdash;</span>
             <span id="fileDims" class="file-dims tabular"></span>
           </div>
-          <div class="toolbar-actions">
-            <select id="modelSelect" class="model-select" title="AI model"></select>
-            <button id="removeBgBtn" class="btn btn-primary">Remove Background</button>
-            <button id="cancelBtn" class="btn btn-cancel hidden">Cancel</button>
-          </div>
         </div>
+      </div>
 
+      <div class="app-topbar-center">
+        <span id="statusText" class="status-text"></span>
       </div>
 
       <div class="app-topbar-utility">
-        <button id="pcStatusPill" class="pc-status-pill offline" title="PhotoCraft connection and plug-in status">
+        <button id="pcStatusPill" class="pc-status-pill offline" data-tip="Open PhotoCraft connection &amp; plug-in settings">
           <span class="pc-status-dot"></span>
           <span id="pcStatusPillText">PhotoCraft: Offline</span>
         </button>
-        <button id="settingsBtn" class="titlebar-btn" title="Settings" aria-label="Settings">
+        <button id="settingsBtn" class="titlebar-btn" data-tip="Open Settings" aria-label="Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
@@ -135,10 +134,11 @@
           <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
             <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-settings-tab="photocraft">PhotoCraft</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="models">Models</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="export">Export</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="performance">Performance</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="general">General</button>
           </div>
-          <button id="settingsCloseBtn" class="btn btn-ghost btn-icon-sm" title="Close Settings (Esc)" aria-label="Close">
+          <button id="settingsCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Settings (Esc)" aria-label="Close">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
@@ -177,7 +177,7 @@
                 <div class="settings-inline-actions">
                   <button id="pcInstallPluginsBtn" class="btn btn-secondary btn-small">Install Menu Plug-ins</button>
                   <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to Folder&hellip;</button>
-                  <button id="pcUninstallPluginsBtn" class="btn btn-cancel btn-small" disabled title="Remove PhotoCraft Cutout menu plug-ins from disk and unregister them from PhotoCraft">Uninstall</button>
+                  <button id="pcUninstallPluginsBtn" class="btn btn-cancel btn-small" disabled data-tip="No menu plug-ins are currently installed">Uninstall</button>
                 </div>
               </div>
               <p class="settings-hint" id="pcPluginInstallHint">Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter &rsaquo; Plug-ins.</p>
@@ -217,9 +217,10 @@
           <div class="settings-models-grid">
             <div id="modelsSection" class="settings-card">
               <div class="settings-card-head">
-                <span class="settings-section-title">Built-in &amp; Optional Models</span>
-                <span id="modelsHwHint" class="settings-hint-inline"></span>
+                <span class="settings-section-title">Active &amp; Built-in Models</span>
+                <select id="modelSelect" class="model-select model-select-compact" aria-label="Active cutout model" data-tip="Model used by Remove Background and PhotoCraft plug-ins"></select>
               </div>
+              <span id="modelsHwHint" class="settings-hint-inline models-hw-sub"></span>
               <div id="modelDownloadList" class="model-catalog-list"></div>
               <p class="settings-hint">On-demand models download from upstream Hugging Face / GitHub into <code>data/models</code> with SHA-256 verification.</p>
             </div>
@@ -228,7 +229,7 @@
                 <span class="settings-section-title">Custom ONNX Models</span>
                 <div class="settings-inline-actions">
                   <button id="addModelChooseBtn" class="btn btn-ghost btn-small">Choose .onnx&hellip;</button>
-                  <button id="addModelBtn" class="btn btn-confirm btn-small">Add Model</button>
+                  <button id="addModelBtn" class="btn btn-confirm btn-small" disabled>Add Model</button>
                 </div>
               </div>
               <span id="addModelFile" class="bg-image-name">No file chosen</span>
@@ -240,7 +241,7 @@
                     <option value="isnet">IS-Net (1024)</option>
                     <option value="u2net">U2-Net (320)</option>
                   </select>
-                  <input id="addModelSize" class="text-input tabular add-model-size" type="number" min="64" max="4096" value="1024" aria-label="Model input size in pixels" title="Square input size in pixels" />
+                  <input id="addModelSize" class="text-input tabular add-model-size" type="number" min="64" max="4096" value="1024" aria-label="Model input size in pixels" data-tip="Square input size in pixels" />
                 </div>
                 <input id="addModelDesc" class="text-input" type="text" maxlength="200" placeholder="Short description" aria-label="Model description" />
               </div>
@@ -250,7 +251,68 @@
           </div>
         </div>
 
-        <!-- Tab 3: Performance -->
+        <!-- Tab 3: Export -->
+        <div class="settings-tab-pane" data-settings-pane="export" role="tabpanel">
+          <div class="settings-two-col">
+            <div class="settings-card">
+              <span class="settings-section-title">Format &amp; Scaling</span>
+              <div class="settings-field">
+                <span class="settings-label">File format</span>
+                <div class="theme-toggle" id="formatToggle">
+                  <button type="button" class="theme-option" data-format="png">PNG</button>
+                  <button type="button" class="theme-option" data-format="jpg">JPG</button>
+                  <button type="button" class="theme-option" data-format="webp">WebP</button>
+                </div>
+                <p class="settings-hint export-hint hidden" id="exportSettingsHint"></p>
+              </div>
+              <div class="settings-field">
+                <span class="settings-label">Scaling (max 100%)</span>
+                <div class="theme-toggle scale-preset-bar" id="scaleIncrementToggle">
+                  <button type="button" class="theme-option" data-scale="25">25%</button>
+                  <button type="button" class="theme-option" data-scale="50">50%</button>
+                  <button type="button" class="theme-option" data-scale="75">75%</button>
+                  <button type="button" class="theme-option active" data-scale="100">100%</button>
+                </div>
+                <div class="scale-dims-row">
+                  <label class="scale-dim-field">
+                    <span>X</span>
+                    <input id="scaleWidthInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Width" aria-label="Output width in pixels" />
+                  </label>
+                  <span class="scale-lock-icon" data-tip="Aspect ratio locked" aria-label="Aspect ratio locked">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                    </svg>
+                  </span>
+                  <label class="scale-dim-field">
+                    <span>Y</span>
+                    <input id="scaleHeightInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Height" aria-label="Output height in pixels" />
+                  </label>
+                  <span class="settings-hint scale-px-unit">px</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <span class="settings-section-title">File Options</span>
+              <div class="settings-field">
+                <span class="settings-label">Auto-crop transparent margins</span>
+                <div class="theme-toggle" id="autoCropToggle">
+                  <button type="button" class="theme-option" data-autocrop="off">Off</button>
+                  <button type="button" class="theme-option" data-autocrop="on">On</button>
+                </div>
+                <p class="settings-hint">Trims empty transparent padding around the cutout when saving.</p>
+              </div>
+              <div class="settings-field">
+                <span class="settings-label">File name pattern</span>
+                <input id="fileNameTemplate" class="text-input" type="text" maxlength="80" placeholder="{name}-cutout" aria-label="File name pattern" />
+                <p class="settings-hint">Use <code>{name}</code> for the source file name.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Performance -->
         <div class="settings-tab-pane" data-settings-pane="performance" role="tabpanel">
           <div class="settings-two-col">
             <div class="settings-card">
@@ -454,54 +516,8 @@
               <img id="originalImg" alt="Original image" draggable="false" />
               <canvas id="eraseCanvas" class="touchup-canvas hidden"></canvas>
               <canvas id="refineCanvas" class="touchup-canvas hidden"></canvas>
+              <button id="originalZoomResetBtn" type="button" class="zoom-reset-overlay hidden" data-tip="Reset zoom to 100% (or double-click)" aria-label="Reset zoom">100% &middot; Reset</button>
             </div>
-          </div>
-
-          <div class="canvas-divider">
-            <!-- Group 1: Zoom -->
-            <button id="zoomInBtn" class="zoom-btn" title="Zoom in (scroll wheel)" aria-label="Zoom in">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
-            <button id="zoomOutBtn" class="zoom-btn" title="Zoom out (scroll wheel)" aria-label="Zoom out">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
-            </button>
-            <button id="zoomResetBtn" class="zoom-btn zoom-btn-text tabular" title="Reset zoom to 100% (double-click preview)" aria-label="Reset zoom">100%</button>
-
-            <span class="divider-rule" aria-hidden="true"></span>
-
-            <!-- Group 2: Inspect -->
-            <button id="compareBtn" class="zoom-btn" disabled title="Compare Original and Result" aria-label="Compare Original and Result">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M12 2v20" />
-                <path d="M8 10l-2 2 2 2" />
-                <path d="M16 10l2 2-2 2" />
-              </svg>
-            </button>
-
-            <span class="divider-rule" aria-hidden="true"></span>
-
-            <!-- Group 3: Transform Result -->
-            <button id="flipHBtn" class="zoom-btn" disabled title="Flip Result horizontally" aria-label="Flip Result horizontally">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v18" stroke-dasharray="2.5 2.5" />
-                <path d="M9 7L4 12l5 5V7z" />
-                <path d="M15 7l5 5-5 5V7z" fill="currentColor" />
-              </svg>
-            </button>
-            <button id="flipVBtn" class="zoom-btn" disabled title="Flip Result vertically" aria-label="Flip Result vertically">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 12h18" stroke-dasharray="2.5 2.5" />
-                <path d="M7 9l5-5 5 5H7z" />
-                <path d="M7 15l5 5 5-5H7z" fill="currentColor" />
-              </svg>
-            </button>
-            <button id="rotateBtn" class="zoom-btn" disabled title="Rotate Result 90&deg; clockwise" aria-label="Rotate Result 90 degrees clockwise">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <path d="M21 3v6h-6" />
-              </svg>
-            </button>
           </div>
 
           <div class="canvas-pane" id="resultPane">
@@ -511,9 +527,9 @@
             </div>
             <div class="pane-frame checkerboard zoomable" id="resultFrame">
               <img id="resultImg" alt="Background removed result" class="hidden" draggable="false" />
+              <canvas id="eraseResultCanvas" class="touchup-canvas hidden"></canvas>
               <canvas id="refineDropCanvas" class="touchup-canvas hidden"></canvas>
-              <img id="compareImg" class="compare-img hidden" alt="Original image, for comparing" draggable="false" />
-              <input type="range" id="compareSlider" class="edge-slider compare-slider hidden" min="0" max="100" value="50" aria-label="Compare the original and the cutout" />
+              <button id="resultZoomResetBtn" type="button" class="zoom-reset-overlay hidden" data-tip="Reset zoom to 100% (or double-click)" aria-label="Reset zoom">100% &middot; Reset</button>
               <div id="resultPlaceholder" class="result-placeholder">
                 <p>Click "Remove Background" to see your cutout</p>
               </div>
@@ -528,11 +544,11 @@
         <!-- Refine Cutout dock: Left (Original) = Keep (right-click Drop), Right (Result) = Drop (right-click Keep) -->
         <div id="touchupBar" class="touchup-bar refine-bar hidden">
           <div class="refine-zone refine-zone-paint">
-            <div class="refine-legend" title="Left-click paints the pane's mode; right-click paints the opposite. Middle-click drags when zoomed.">
+            <div class="refine-legend" data-tip="Left-click paints the pane's mode; right-click paints the opposite. Middle-click drags when zoomed.">
               <span class="refine-legend-chip chip-keep"><span class="mode-dot mode-dot-keep"></span>Original: Keep</span>
               <span class="refine-legend-chip chip-drop"><span class="mode-dot mode-dot-drop"></span>Result: Drop</span>
             </div>
-            <label class="touchup-size" title="Brush size ([ and ] keys)">
+            <label class="touchup-size" data-tip="Brush size ([ and ] keys)">
               <span>Size</span>
               <input type="range" id="brushSize" class="edge-slider" min="6" max="120" value="36" aria-label="Brush size" />
               <span id="brushSizeVal" class="size-val tabular">36px</span>
@@ -542,23 +558,23 @@
           <span class="bar-divider" aria-hidden="true"></span>
 
           <div class="refine-zone refine-zone-tools">
-            <div class="theme-toggle" id="refineEngineToggle" title="Engine used when pressing Re-evaluate">
-              <button class="theme-option active" data-refine-engine="local" title="Re-run your active cutout model on a high-res crop with edge-guided snapping (no extra download)">Standard</button>
-              <button class="theme-option" data-refine-engine="vitmatte" title="Optional ViTMatte-Small matting model (~104 MB download from Hugging Face) for fine hair and low-contrast edges">ViTMatte</button>
+            <div class="theme-toggle" id="refineEngineToggle" data-tip="Engine used when pressing Re-evaluate">
+              <button class="theme-option active" data-refine-engine="local" data-tip="Re-run your active cutout model on a high-res crop with edge snapping">Standard</button>
+              <button class="theme-option" data-refine-engine="vitmatte" data-tip="Optional ViTMatte-Small matting (~104 MB download) for fine hair and low-contrast edges">ViTMatte</button>
             </div>
             <div class="bar-btn-group">
-              <button id="touchupUndoBtn" class="btn btn-ghost btn-small" disabled title="Undo (Ctrl+Z)">Undo</button>
-              <button id="touchupRedoBtn" class="btn btn-ghost btn-small" disabled title="Redo (Ctrl+Y)">Redo</button>
-              <button id="refineClearBtn" class="btn btn-ghost btn-small" disabled title="Clear highlights">Clear</button>
+              <button id="touchupUndoBtn" class="btn btn-ghost btn-small" disabled data-tip="Undo (Ctrl+Z)">Undo</button>
+              <button id="touchupRedoBtn" class="btn btn-ghost btn-small" disabled data-tip="Redo (Ctrl+Y)">Redo</button>
+              <button id="refineClearBtn" class="btn btn-ghost btn-small" disabled data-tip="Clear highlights">Clear</button>
             </div>
           </div>
 
           <div class="refine-zone refine-zone-cta">
-            <button id="refineApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled title="Re-evaluate highlighted areas (Enter)">
+            <button id="refineApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled data-tip="Re-evaluate highlighted areas (Enter)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
               <span>Re-evaluate</span>
             </button>
-            <button id="touchupCloseBtn" class="btn btn-ghost btn-icon-sm" title="Close Refine Cutout (Esc)" aria-label="Close Refine Cutout">
+            <button id="touchupCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Refine Cutout (Esc)" aria-label="Close Refine Cutout">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
@@ -568,7 +584,7 @@
           <span id="vitmatteNoticeText">ViTMatte (~104 MB) downloads directly from Hugging Face (non-commercial dataset weights). Using Standard until installed.</span>
           <div class="settings-inline-actions">
             <button id="vitmatteDownloadBtn" class="btn btn-secondary btn-small">Download ViTMatte&hellip;</button>
-            <button id="vitmatteDismissBtn" class="btn btn-ghost btn-icon-sm" aria-label="Dismiss" title="Dismiss">
+            <button id="vitmatteDismissBtn" class="btn btn-ghost btn-icon-sm" aria-label="Dismiss" data-tip="Dismiss">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
@@ -577,7 +593,7 @@
         <!-- Erase Object dock: matches Refine Cutout bar styling; Erase It sits right beside Undo -->
         <div id="eraseBar" class="touchup-bar refine-bar hidden">
           <div class="refine-zone refine-zone-paint">
-            <label class="touchup-size" title="Brush size ([ and ] keys)">
+            <label class="touchup-size" data-tip="Brush size ([ and ] keys)">
               <span>Size</span>
               <input type="range" id="eraseBrushSize" class="edge-slider" min="6" max="160" value="40" aria-label="Brush size" />
               <span id="eraseBrushSizeVal" class="size-val tabular">40px</span>
@@ -587,12 +603,12 @@
           <span class="bar-divider" aria-hidden="true"></span>
 
           <div class="refine-zone refine-zone-tools">
-            <button id="eraseUndoBtn" class="btn btn-ghost btn-small" disabled title="Undo (Ctrl+Z)">Undo</button>
-            <button id="eraseApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled title="Erase highlighted objects (Enter)">Erase It</button>
+            <button id="eraseUndoBtn" class="btn btn-ghost btn-small" disabled data-tip="Undo (Ctrl+Z)">Undo</button>
+            <button id="eraseApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled data-tip="Erase highlighted objects (Enter)">Erase It</button>
           </div>
 
           <div class="refine-zone refine-zone-cta">
-            <button id="eraseDoneBtn" class="btn btn-ghost btn-icon-sm" title="Close Erase Object (Esc)" aria-label="Close Erase Object">
+            <button id="eraseDoneBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Erase Object (Esc)" aria-label="Close Erase Object">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
@@ -600,135 +616,89 @@
 
         <div id="workspaceFooter" class="workspace-footer">
           <div class="footer-left">
+            <button id="removeBgBtn" class="btn btn-primary" data-tip="Remove background using active model">Remove Background</button>
+            <button id="cancelBtn" class="btn btn-cancel hidden" data-tip="Cancel background removal (Esc)">Cancel</button>
             <div class="footer-group footer-edit-group">
               <span class="footer-group-label">Edit</span>
-              <button id="touchupBtn" class="btn btn-ghost" disabled title="Refine cutout edges with Keep/Drop highlights">Refine Cutout</button>
-              <button id="eraseBtn" class="btn btn-ghost" title="Remove unwanted objects from the image">Erase Object</button>
-            </div>
-          </div>
-
-          <span id="statusText" class="status-text"></span>
-
-          <div class="footer-right">
-            <div class="footer-group footer-export-group">
-              <span class="footer-group-label">Export</span>
+              <button id="touchupBtn" class="btn btn-ghost" disabled data-tip="Remove background first to refine cutout">Refine Cutout</button>
+              <button id="eraseBtn" class="btn btn-ghost" data-tip="Paint over unwanted objects to fill them in">Erase Object</button>
               <div class="preset-split" id="singlePresetSplit">
-                <button id="exportOptionsBtn" class="btn btn-ghost preset-split-main export-options-btn" title="Open Export settings">
-                  <span class="export-preset-name">Default</span>
+                <button id="exportOptionsBtn" class="btn btn-ghost preset-split-main export-options-btn" disabled data-tip="Remove background or erase first to style the result">
+                  <span class="export-preset-name">Style</span>
                 </button>
-                <button id="presetMenuBtn" class="btn btn-ghost preset-split-caret" aria-label="Switch preset" aria-haspopup="menu" aria-expanded="false" title="Switch preset">
+                <button id="presetMenuBtn" class="btn btn-ghost preset-split-caret" disabled aria-label="Switch style preset" aria-haspopup="menu" aria-expanded="false" data-tip="Switch saved style preset">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
                 </button>
                 <div id="presetDropup" class="preset-dropup hidden" role="menu"></div>
               </div>
-              <button id="copyBtn" class="btn btn-ghost btn-with-icon" disabled title="Copy result to clipboard">
+              <span class="footer-group-sep" aria-hidden="true"></span>
+              <button id="flipHBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip Result horizontally" aria-label="Flip Result horizontally">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v18" stroke-dasharray="2.5 2.5" />
+                  <path d="M9 7L4 12l5 5V7z" />
+                  <path d="M15 7l5 5-5 5V7z" fill="currentColor" />
+                </svg>
+              </button>
+              <button id="flipVBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip Result vertically" aria-label="Flip Result vertically">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12h18" stroke-dasharray="2.5 2.5" />
+                  <path d="M7 9l5-5 5 5H7z" />
+                  <path d="M7 15l5 5 5-5H7z" fill="currentColor" />
+                </svg>
+              </button>
+              <button id="rotateBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Rotate Result 90&deg; clockwise" aria-label="Rotate Result 90 degrees clockwise">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="footer-right">
+            <div class="footer-group footer-export-group">
+              <span class="footer-group-label">Export</span>
+              <button id="copyBtn" class="btn btn-ghost btn-with-icon" disabled data-tip="Remove background or erase first">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="9" y="9" width="13" height="13" rx="2" />
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                 </svg>
-                <span>Copy to Clipboard</span>
+                <span>Copy<span class="copy-btn-extra"> to Clipboard</span></span>
               </button>
-              <button id="exportBtn" class="btn btn-primary" disabled>Export PNG</button>
+              <button id="exportBtn" class="btn btn-primary" disabled data-tip="Remove background or erase first">Save PNG</button>
             </div>
-            <button id="pcApplyMaskBtn" class="btn btn-confirm-soft hidden" disabled title="Send back to PhotoCraft as a non-destructive Layer Mask">Apply as Mask</button>
-            <button id="pcApplyCutoutBtn" class="btn btn-confirm hidden" disabled title="Send back to PhotoCraft as a new transparent Cutout Layer">Apply as Cutout</button>
+            <button id="pcApplyMaskBtn" class="btn btn-confirm-soft hidden" disabled data-tip="Send cutout back to PhotoCraft as a Layer Mask">Apply as Mask</button>
+            <button id="pcApplyCutoutBtn" class="btn btn-confirm hidden" disabled data-tip="Send cutout back to PhotoCraft as a new Cutout Layer">Apply as Cutout</button>
           </div>
         </div>
       </section>
     </main>
 
     <div id="toast" class="toast hidden"></div>
+    <div id="uiTooltip" class="ui-tooltip hidden" role="tooltip"></div>
     <div id="brushCursor" class="brush-cursor hidden"></div>
 
-    <!-- Streamlined 3-tab Export modal (top-anchored; red X cancels/reverts, green check applies) -->
-    <div id="exportOverlay" class="export-overlay settings-overlay-top hidden" role="dialog" aria-modal="false" aria-label="Export and effects">
+    <!-- Docked 2-tab Style modal (Background | Edges & Effects + Style Presets; red X cancels/reverts, green check applies) -->
+    <div id="exportOverlay" class="export-overlay settings-overlay-top hidden" role="dialog" aria-modal="false" aria-label="Style: Background and Effects">
       <div id="exportPopover" class="settings-panel export-modal-panel">
         <div class="settings-header">
-          <h2>Export</h2>
-          <div class="settings-tabs" id="exportTabs" role="tablist" aria-label="Export sections">
-            <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-export-tab="output">Output</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-export-tab="background">Background</button>
+          <h2>Style</h2>
+          <div class="settings-tabs" id="exportTabs" role="tablist" aria-label="Style sections">
+            <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-export-tab="background">Background</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-export-tab="effects">Edges &amp; Effects</button>
           </div>
           <div class="modal-header-actions">
-            <button id="exportCancelBtn" class="btn btn-cancel btn-icon-sm" title="Cancel changes (Esc)" aria-label="Cancel changes">
+            <button id="exportCancelBtn" class="btn btn-cancel btn-icon-sm" data-tip="Cancel changes (Esc)" aria-label="Cancel changes">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
-            <button id="exportApplyBtn" class="btn btn-confirm btn-icon-sm" title="Apply changes" aria-label="Apply changes">
+            <button id="exportApplyBtn" class="btn btn-confirm btn-icon-sm" data-tip="Apply style changes" aria-label="Apply style changes">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- Export Tab 1: Output, Scaling & Presets -->
-        <div class="settings-tab-pane active" data-export-pane="output" role="tabpanel">
-          <div class="settings-two-col">
-            <div class="settings-card">
-              <span class="settings-section-title">Format &amp; Scaling</span>
-              <div class="theme-toggle" id="formatToggle">
-                <button class="theme-option" data-format="png">PNG</button>
-                <button class="theme-option" data-format="jpg">JPG</button>
-                <button class="theme-option" data-format="webp">WebP</button>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">Scaling</span>
-                <div class="theme-toggle scale-preset-bar" id="scaleIncrementToggle">
-                  <button type="button" class="theme-option" data-scale="25">25%</button>
-                  <button type="button" class="theme-option" data-scale="50">50%</button>
-                  <button type="button" class="theme-option" data-scale="75">75%</button>
-                  <button type="button" class="theme-option active" data-scale="100">100%</button>
-                  <button type="button" class="theme-option" data-scale="150">150%</button>
-                  <button type="button" class="theme-option" data-scale="200">200%</button>
-                </div>
-                <div class="scale-dims-row">
-                  <label class="scale-dim-field">
-                    <span>X</span>
-                    <input id="scaleWidthInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Width" aria-label="Output width in pixels" />
-                  </label>
-                  <span class="scale-lock-icon" title="Aspect ratio locked" aria-label="Aspect ratio locked">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                    </svg>
-                  </span>
-                  <label class="scale-dim-field">
-                    <span>Y</span>
-                    <input id="scaleHeightInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Height" aria-label="Output height in pixels" />
-                  </label>
-                  <span class="settings-hint scale-px-unit">px</span>
-                </div>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">Auto-crop transparent margins</span>
-                <div class="theme-toggle" id="autoCropToggle">
-                  <button class="theme-option" data-autocrop="off">Off</button>
-                  <button class="theme-option" data-autocrop="on">On</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <span class="settings-section-title">File Name &amp; Presets</span>
-              <div class="settings-field">
-                <span class="settings-label">File name pattern</span>
-                <input id="fileNameTemplate" class="text-input" type="text" maxlength="80" placeholder="{name}-cutout" aria-label="File name pattern" />
-                <p class="settings-hint">Use <code>{name}</code> for the source file name.</p>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">Presets</span>
-                <select id="presetSelect" class="model-select size-select" aria-label="Saved presets"></select>
-                <input id="presetName" class="text-input" type="text" maxlength="40" placeholder="Name this setup" aria-label="Preset name" />
-                <div class="settings-inline-actions">
-                  <button id="presetSaveBtn" class="btn btn-confirm btn-small" disabled>Save Preset</button>
-                  <button id="presetDeleteBtn" class="btn btn-cancel btn-small" disabled>Delete</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Export Tab 2: Background -->
-        <div class="settings-tab-pane" data-export-pane="background" role="tabpanel">
+        <!-- Style Tab 1: Background -->
+        <div class="settings-tab-pane active" data-export-pane="background" role="tabpanel">
           <div class="settings-card-stack">
             <div class="settings-card">
               <span class="settings-section-title">Background Mode</span>
@@ -743,7 +713,7 @@
             </div>
 
             <div id="bgTransparentNote" class="settings-card">
-              <p class="settings-hint" style="margin:0;">Exports with full alpha transparency (PNG or WebP). Switch to Color, Gradient, Image, or Blurred to composite a background.</p>
+              <p class="settings-hint" style="margin:0;">Saves with full alpha transparency (PNG or WebP). Switch to Color, Gradient, Image, or Blurred to composite a background.</p>
             </div>
 
             <div id="colorPicker" class="settings-card hidden">
@@ -760,7 +730,7 @@
                   <div class="color-hex-row">
                     <span class="color-preview" id="colorPreview"></span>
                     <input type="text" id="hexInput" class="hex-input tabular" maxlength="7" spellcheck="false" aria-label="Hex color" />
-                    <button id="eyedropperBtn" class="btn btn-ghost btn-small" title="Pick a color from anywhere on screen">Pick</button>
+                    <button id="eyedropperBtn" class="btn btn-ghost btn-small" data-tip="Pick a color from anywhere on screen">Pick</button>
                   </div>
                   <span class="settings-label">Swatches</span>
                   <div class="color-swatches" id="colorSwatches">
@@ -803,13 +773,13 @@
           </div>
         </div>
 
-        <!-- Export Tab 3: Edges & Effects -->
+        <!-- Style Tab 2: Edges & Effects -->
         <div class="settings-tab-pane" data-export-pane="effects" role="tabpanel">
           <div class="settings-two-col">
             <div class="settings-card">
               <div class="settings-card-head">
                 <span class="settings-section-title">Edges</span>
-                <button id="edgeResetBtn" class="btn btn-ghost btn-small">Reset</button>
+                <button id="edgeResetBtn" class="btn btn-ghost btn-small" disabled data-tip="Reset Softness, Shrink/Grow, and Defringe">Reset</button>
               </div>
               <div class="settings-field">
                 <span class="settings-label">Softness</span>
@@ -831,17 +801,43 @@
             <div class="settings-card">
               <div class="settings-card-head">
                 <span class="settings-section-title">Effects &amp; Color</span>
-                <button id="colorAdjustResetBtn" class="btn btn-ghost btn-small">Reset Color</button>
+                <button id="colorAdjustResetBtn" class="btn btn-ghost btn-small" disabled data-tip="Reset Brightness, Contrast, and Saturation">Reset Color</button>
               </div>
               <div class="settings-field">
-                <span class="settings-label">Drop shadow</span>
+                <div class="shadow-head-row">
+                  <span class="settings-label">Shadow</span>
+                  <div class="shadow-controls-inline">
+                    <div class="theme-toggle compact-toggle shadow-mode-toggle" id="shadowModeToggle">
+                      <button type="button" class="theme-option active" data-shadow-mode="outer" data-tip="Drop shadow cast behind the cutout">Outer</button>
+                      <button type="button" class="theme-option" data-shadow-mode="inner" data-tip="Recessed shadow cast inside the edge (embed look)">Inner</button>
+                    </div>
+                    <div class="shadow-dial-wrap" id="shadowDialWrap">
+                      <button type="button" id="shadowAngleDial" class="shadow-angle-dial" aria-label="Shadow direction angle" data-tip="Drag to aim shadow (snaps to 45° ticks; double-click resets to 90°)">
+                        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                          <circle cx="18" cy="18" r="15.5" class="dial-ring" />
+                          <line x1="29.5" y1="18" x2="33.2" y2="18" class="dial-tick" />
+                          <line x1="26.13" y1="26.13" x2="28.75" y2="28.75" class="dial-tick" />
+                          <line x1="18" y1="29.0" x2="18" y2="33.6" class="dial-tick dial-tick-default" />
+                          <line x1="9.87" y1="26.13" x2="7.25" y2="28.75" class="dial-tick" />
+                          <line x1="6.5" y1="18" x2="2.8" y2="18" class="dial-tick" />
+                          <line x1="9.87" y1="9.87" x2="7.25" y2="7.25" class="dial-tick" />
+                          <line x1="18" y1="6.5" x2="18" y2="2.8" class="dial-tick" />
+                          <line x1="26.13" y1="9.87" x2="28.75" y2="7.25" class="dial-tick" />
+                          <line id="shadowDialNeedle" x1="18" y1="18" x2="18" y2="29.2" class="dial-needle" />
+                          <circle cx="18" cy="18" r="2.2" class="dial-center" />
+                        </svg>
+                      </button>
+                      <span id="shadowAngleReadout" class="shadow-angle-readout tabular">90&deg;</span>
+                    </div>
+                  </div>
+                </div>
                 <input type="range" id="shadowSlider" class="edge-slider" min="0" max="100" step="5" value="0" aria-label="Shadow strength" />
                 <div class="edge-labels"><span>Off</span><span>Strong</span></div>
               </div>
               <div class="settings-field">
                 <div class="settings-card-head">
                   <span class="settings-label">Sticker outline</span>
-                  <input type="color" id="outlineColor" class="color-input color-input-sm" aria-label="Outline color" title="Outline color" />
+                  <input type="color" id="outlineColor" class="color-input color-input-sm" aria-label="Outline color" data-tip="Outline color" />
                 </div>
                 <input type="range" id="outlineSlider" class="edge-slider" min="0" max="100" step="5" value="0" aria-label="Outline width" />
                 <div class="edge-labels"><span>Off</span><span>Thick</span></div>
@@ -853,6 +849,15 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- Shared Style Presets footer bar -->
+        <div class="style-presets-bar">
+          <span class="settings-label">Presets</span>
+          <select id="presetSelect" class="model-select style-preset-select" aria-label="Saved style presets"></select>
+          <input id="presetName" class="text-input style-preset-input" type="text" maxlength="40" placeholder="Save current style as&hellip;" aria-label="Style preset name" />
+          <button id="presetSaveBtn" class="btn btn-confirm btn-small" disabled>Save</button>
+          <button id="presetDeleteBtn" class="btn btn-cancel btn-small" disabled>Delete</button>
         </div>
       </div>
     </div>
