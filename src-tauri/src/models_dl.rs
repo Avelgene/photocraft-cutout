@@ -1,12 +1,12 @@
 //! On-demand model downloads directly from upstream sources.
 //!
-//! Portable Lite ships only the Fast model, and optional specialty models such
-//! as AI Matte (ViTMatte-Small) are never redistributed in PhotoCraft Cutout
-//! releases. When the user clicks Download in Settings > Models, the app
-//! streams the file directly from its upstream Hugging Face or GitHub source
-//! into a `.part` file with progress, verifies the exact byte size and SHA-256
-//! checksum, and only then moves it into `data/models/`. A failed, cancelled,
-//! or corrupted download never leaves a partial file behind.
+//! Portable Lite ships only the Fast model, and optional models such as
+//! Object Eraser (LaMa) are downloaded on demand. When the user clicks
+//! Download in Settings > System, the app streams the file directly from its
+//! upstream Hugging Face or GitHub source into a `.part` file with progress,
+//! verifies the exact byte size and SHA-256 checksum, and only then moves it
+//! into `data/models/`. A failed, cancelled, or corrupted download never
+//! leaves a partial file behind.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -24,12 +24,8 @@ use crate::AppError;
 const BUNDLED_KEYS: [&str; 4] = ["fast", "balanced", "best", "best-plus"];
 
 /// The object-eraser model has its own key. It is downloaded the same way as
-/// the cutout models (and listed with them in Settings > Models).
+/// the cutout models (and listed with them in Settings > System).
 pub const ERASER_KEY: &str = "eraser";
-
-/// Optional AI Matting (ViTMatte-Small) model for Refine Cutout's prompt-aware
-/// matting mode. Downloaded directly from Hugging Face (never redistributed).
-pub const REFINER_KEY: &str = "refiner";
 
 struct UpstreamModel {
     key: &'static str,
@@ -71,14 +67,6 @@ const UPSTREAM_MODELS: &[UpstreamModel] = &[
         url: "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
         size: 208_044_816,
         sha256: "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
-    },
-    // Direct ONNX export of hustvl/vitmatte-small-composition-1k by Hugging Face's
-    // transformers.js maintainer (Xenova), pinned to commit 5e04250c.
-    UpstreamModel {
-        key: REFINER_KEY,
-        url: "https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/5e04250c42d7a03dc125b13adb415a47584ec60b/onnx/model.onnx",
-        size: 103_885_865,
-        sha256: "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225",
     },
 ];
 
@@ -151,11 +139,6 @@ pub fn bundled_models_status(app: tauri::AppHandle) -> Vec<BundledModelStatus> {
         key: ERASER_KEY.to_string(),
         installed: crate::resolve_eraser_path(&app).exists(),
         downloaded: downloaded_file(&app, crate::eraser::ERASER_FILE).is_some(),
-    });
-    list.push(BundledModelStatus {
-        key: REFINER_KEY.to_string(),
-        installed: crate::resolve_refiner_path(&app).exists(),
-        downloaded: downloaded_file(&app, crate::refiner::REFINER_FILE).is_some(),
     });
     list
 }
@@ -293,9 +276,6 @@ fn filename_for_key(key: &str) -> Result<&'static str, AppError> {
     if key == ERASER_KEY {
         return Ok(crate::eraser::ERASER_FILE);
     }
-    if key == REFINER_KEY {
-        return Ok(crate::refiner::REFINER_FILE);
-    }
     ModelId::from_key(key)
         .filter(|_| BUNDLED_KEYS.contains(&key))
         .map(|model| model.filename())
@@ -349,7 +329,7 @@ mod tests {
 
     #[test]
     fn all_supported_keys_have_valid_pinned_upstream_sources() {
-        for key in ["fast", "balanced", "best", "best-plus", ERASER_KEY, REFINER_KEY] {
+        for key in ["fast", "balanced", "best", "best-plus", ERASER_KEY] {
             let src = upstream_for_key(key).expect("every supported key must have an upstream entry");
             assert!(filename_for_key(key).is_ok());
             assert!(src.url.starts_with("https://"), "URL for {key} must use HTTPS");

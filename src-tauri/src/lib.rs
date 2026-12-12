@@ -112,19 +112,15 @@ pub(crate) fn next_result_id() -> u64 {
 /// under load, separate from CPU thread contention.
 struct ImageCache(Mutex<Option<(String, Arc<DynamicImage>)>>);
 
-/// Path of the most recently written result file, if any. Tracked so it can
-/// be deleted once a new result supersedes it — without this, every
-/// "Remove Background" click leaves its output PNG on disk permanently,
-/// accumulating for the lifetime of the app session.
-static LAST_RESULT_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Result PNGs written by `remove_background` during the current image session.
+/// Kept on disk until the user clears the workspace, loads a new image, or exits
+/// so full-scope Undo/Redo can step back and forth across multiple runs.
+static SESSION_RESULT_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Set when the user cancels an in-progress operation. Checked between
 /// pipeline stages (not mid-inference — ONNX Runtime's `run()` call can't be
 /// safely interrupted once started) so cancellation takes effect promptly
-/// without corrupting state. For a batch, this means "finish the current
-/// image, then stop" rather than aborting mid-image, which is both safer
-/// and matches what a user asking to cancel actually expects: the last
-/// image they can see processing is allowed to complete.
+/// without corrupting state.
 static CANCEL_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[tauri::command]
@@ -380,31 +376,6 @@ fn resolve_eraser_path(app: &tauri::AppHandle) -> PathBuf {
     PathBuf::from("../models").join(filename)
 }
 
-/// Where the optional AI Matting (ViTMatte) model lives: portable `models/`
-/// folder, bundled resource dir, `data/models/` (Settings > Models), or
-/// `../models/` during dev.
-pub(crate) fn resolve_refiner_path(app: &tauri::AppHandle) -> PathBuf {
-    let filename = refiner::REFINER_FILE;
-
-    let portable_bundled = portable::app_dir().join("models").join(filename);
-    if portable_bundled.exists() {
-        return portable_bundled;
-    }
-
-    if let Ok(resource_dir) = app.path().resource_dir() {
-        let bundled = resource_dir.join("models").join(filename);
-        if bundled.exists() {
-            return bundled;
-        }
-    }
-
-    if let Some(downloaded) = models_dl::downloaded_file(app, filename) {
-        return downloaded;
-    }
-
-    PathBuf::from("../models").join(filename)
-}
-
 /// Photos written by the object eraser for the image being edited. Each erase
 /// writes a new file (so Undo can go back to the one before); they are all
 /// deleted when a new image is opened.
@@ -518,16 +489,6 @@ async fn erase_objects(
     })
     .await
     .map_err(|e| AppError::Io(format!("erase task panicked: {e}")))?
-}
-
-/// Deletes every photo written by the object eraser.
-#[tauri::command]
-fn clear_erased() {
-    if let Ok(mut files) = ERASED_FILES.lock() {
-        for file in files.drain(..) {
-            let _ = std::fs::remove_file(file);
-        }
-    }
 }
 
 /// The result of asking GitHub for the newest release.
@@ -692,17 +653,8 @@ fn delete_custom_model(app: tauri::AppHandle, id: String) -> Result<(), AppError
 }
 
 /// Core single-image pipeline: decode (or reuse an already-decoded) source
-/// image, run inference, composite the alpha mask, write the result PNG to
-/// disk. Shared by both `remove_background` (single-image UI flow) and
-/// `remove_background_batch` (multi-image flow) so the two paths can never
-/// silently drift apart — there is exactly one implementation of "how a
-/// background gets removed," not two copies maintained in parallel.
-///
-/// Deliberately does NOT touch `LAST_RESULT_PATH` — that single-slot
-/// cleanup mechanism is specific to the single-image workflow, where only
-/// one result is ever meant to exist at a time. Batch mode needs every
-/// result to survive simultaneously until the user exports them all, so its
-/// caller manages result-file lifetime itself instead.
+/// image, run inference, composite the alpha mask, and write the result PNG to
+/// disk.
 pub(crate) fn run_removal_pipeline_pub(
     app: &tauri::AppHandle,
     path: &str,
@@ -894,16 +846,11 @@ async fn remove_background(
         let (result_path, width, height, elapsed_ms) =
             run_removal_pipeline(&app, &path, &spec, cached)?;
 
-        // Now that the new result is safely on disk, remove the previous
-        // one (if any) so single-image-mode results don't accumulate
-        // indefinitely across a session. Batch mode does not use this path
-        // — see `run_removal_pipeline`'s doc comment.
-        if let Ok(mut last) = LAST_RESULT_PATH.lock() {
-            if let Some(old_path) = last.replace(PathBuf::from(&result_path)) {
-                if let Err(e) = std::fs::remove_file(&old_path) {
-                    eprintln!("[perf] couldn't remove previous result file (non-fatal): {e}");
-                }
-            }
+        // Keep session results on disk so full-scope Undo/Redo can step back
+        // across multiple Remove Background runs; `clear_session_files` deletes
+        // them together when the user clears or loads a new image.
+        if let Ok(mut files) = SESSION_RESULT_FILES.lock() {
+            files.push(PathBuf::from(&result_path));
         }
 
         Ok(RemoveBackgroundResult {
@@ -1146,82 +1093,33 @@ async fn preview_cutout(
     .map_err(|e| AppError::Io(format!("cutout preview task panicked: {e}")))?
 }
 
-/// Files written by the touch-up brush for the image currently being edited.
-/// Each applied batch of strokes writes a new file (so Undo can step back to
-/// the one before); they are all deleted together when a new image is loaded
-/// or processed.
+/// Files written by Refine Cutout for the image currently being edited.
+/// Each applied pass writes a new file so Undo/Redo can step back and forth;
+/// they are all deleted together when the workspace is cleared or replaced.
 static TOUCHUP_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-/// Paints touch-up brush strokes onto a cutout and returns the path of the
-/// new result file. The file passed in is never modified, which is what makes
-/// Undo a matter of going back to the previous path.
-#[tauri::command]
-async fn apply_touchup(
-    app: tauri::AppHandle,
-    result_path: String,
-    strokes: Vec<image_ops::BrushStroke>,
-) -> Result<String, AppError> {
-    if strokes.is_empty() {
-        return Ok(result_path);
-    }
-    if !std::path::Path::new(&result_path).exists() {
-        return Err(AppError::Io(
-            "The processed image is no longer available. Try removing the background again."
-                .to_string(),
-        ));
-    }
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut rgba = image::open(&result_path)
-            .map_err(|e| AppError::DecodeFailed(format!("result image: {e}")))?
-            .to_rgba8();
-        image_ops::apply_brush_strokes(&mut rgba, &strokes);
-
-        let dir = results_dir(&app)?.join("touchup");
-        std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
-        let n = RESULT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let new_path = dir.join(format!("touchup-{}-{n}.png", std::process::id()));
-
-        DynamicImage::ImageRgba8(rgba)
-            .save_with_format(&new_path, image::ImageFormat::Png)
-            .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
-
-        if let Ok(mut files) = TOUCHUP_FILES.lock() {
-            files.push(new_path.clone());
-        }
-
-        Ok(new_path.display().to_string())
-    })
-    .await
-    .map_err(|e| AppError::Io(format!("touch-up task panicked: {e}")))?
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RefineCutoutResult {
     result_path: String,
-    engine: String,
     elapsed_ms: u64,
 }
 
-/// Re-evaluates highlighted regions of a cutout using either:
-/// - `"local"` (default): crops around the highlights, runs the active model at
-///   high local resolution, and snaps edges with color-guided filtering.
-/// - `"vitmatte"`: builds a trimap from the cutout + highlights and runs the
-///   optional `vitmatte_small.onnx` matting model.
-/// Writes a new PNG snapshot so Undo/Redo works identically to manual brush strokes.
+/// Re-evaluates highlighted regions of a cutout by cropping around the
+/// highlights, running the active cutout model at high local resolution, and
+/// snapping edges with color-guided filtering. Writes a new PNG snapshot so
+/// full-scope Undo/Redo can step back and forth cleanly.
 #[tauri::command]
 async fn refine_cutout(
     app: tauri::AppHandle,
     image_path: String,
     result_path: String,
     strokes: Vec<refiner::RefineStroke>,
-    engine: Option<String>,
     model: Option<String>,
 ) -> Result<RefineCutoutResult, AppError> {
     if strokes.is_empty() {
         return Err(AppError::Io(
-            "Highlight an area on the Original image first, then press Re-evaluate.".into(),
+            "Highlight an area on Original or Result first, then press Re-evaluate.".into(),
         ));
     }
     if !std::path::Path::new(&result_path).exists() {
@@ -1230,29 +1128,7 @@ async fn refine_cutout(
         ));
     }
 
-    let engine_key = match engine.as_deref().unwrap_or("local") {
-        "vitmatte" => "vitmatte".to_string(),
-        _ => "local".to_string(),
-    };
-
-    let spec = if engine_key == "local" {
-        Some(resolve_model_spec(&app, model.as_deref())?)
-    } else {
-        None
-    };
-
-    let vitmatte_path = if engine_key == "vitmatte" {
-        let p = resolve_refiner_path(&app);
-        if !p.exists() {
-            return Err(AppError::Io(
-                "ViTMatte isn't installed yet. Download it under Settings > Models."
-                    .into(),
-            ));
-        }
-        Some(p)
-    } else {
-        None
-    };
+    let model_spec = resolve_model_spec(&app, model.as_deref())?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let _prio = priority::lower_while_running();
@@ -1263,14 +1139,7 @@ async fn refine_cutout(
             .map_err(|e| AppError::DecodeFailed(format!("result image: {e}")))?
             .to_rgba8();
 
-        if let Some(ref vm_path) = vitmatte_path {
-            refiner::refine_vitmatte(vm_path, &loaded.image, &mut rgba, &strokes)?;
-            if inference::low_memory_active() {
-                inference::forget_model(vm_path);
-            }
-        } else if let Some(ref model_spec) = spec {
-            refiner::refine_local(model_spec, &loaded.image, &mut rgba, &strokes)?;
-        }
+        refiner::refine_local(&model_spec, &loaded.image, &mut rgba, &strokes)?;
 
         let dir = results_dir(&app)?.join("touchup");
         std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
@@ -1287,7 +1156,6 @@ async fn refine_cutout(
 
         Ok(RefineCutoutResult {
             result_path: new_path.display().to_string(),
-            engine: engine_key,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
     })
@@ -1295,10 +1163,21 @@ async fn refine_cutout(
     .map_err(|e| AppError::Io(format!("refine task panicked: {e}")))?
 }
 
-/// Deletes every file written by the touch-up brush.
+/// Deletes every temporary result, refine, and erase file written during the
+/// current image's session (called when clearing the workspace or loading a new image).
 #[tauri::command]
-fn clear_touchups() {
+fn clear_session_files() {
+    if let Ok(mut files) = SESSION_RESULT_FILES.lock() {
+        for file in files.drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
     if let Ok(mut files) = TOUCHUP_FILES.lock() {
+        for file in files.drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    if let Ok(mut files) = ERASED_FILES.lock() {
         for file in files.drain(..) {
             let _ = std::fs::remove_file(file);
         }
@@ -1502,11 +1381,9 @@ pub fn run() {
             export_png,
             preview_cutout,
             save_pasted_image,
-            apply_touchup,
             refine_cutout,
-            clear_touchups,
             erase_objects,
-            clear_erased,
+            clear_session_files,
             render_cutout_png,
             list_custom_models,
             import_custom_model,

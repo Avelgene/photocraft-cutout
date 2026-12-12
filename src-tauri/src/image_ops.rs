@@ -255,62 +255,6 @@ pub fn refine_edges(img: &mut RgbaImage, edge: i32) {
     }
 }
 
-/// Fits the visible part of the cutout onto a transparent canvas of exactly
-/// `cw` x `ch` pixels. The cutout is first trimmed to the bounding box of what
-/// is actually visible, then scaled to fit inside the padding, and placed on
-/// the canvas: centred by default, or moved and resized by the subject
-/// position settings in `fx` (`padding`, `subject_size`, `subject_x`,
-/// `subject_y`).
-fn fit_to_canvas(src: &RgbaImage, cw: u32, ch: u32, fx: &Effects) -> RgbaImage {
-    let (w, h) = src.dimensions();
-    let mut canvas = RgbaImage::new(cw, ch);
-
-    // Bounding box of the pixels that are clearly visible.
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0u32, 0u32);
-    for (x, y, px) in src.enumerate_pixels() {
-        if px[3] > 8 {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-    }
-    if min_x > max_x || min_y > max_y {
-        return canvas; // nothing visible to place
-    }
-
-    let bw = max_x - min_x + 1;
-    let bh = max_y - min_y + 1;
-    let cropped = image::imageops::crop_imm(src, min_x, min_y, bw, bh).to_image();
-
-    // Padding is a percentage of the canvas kept free on each side (6 by
-    // default, the original behavior). The subject size is a percentage of
-    // what fits inside that padding (0 means 100).
-    let pad = fx.padding.unwrap_or(6).min(40) as f32 / 100.0;
-    let size = if fx.subject_size == 0 {
-        1.0
-    } else {
-        fx.subject_size.clamp(20, 300) as f32 / 100.0
-    };
-    let avail_w = (cw as f32 * (1.0 - 2.0 * pad)).max(1.0);
-    let avail_h = (ch as f32 * (1.0 - 2.0 * pad)).max(1.0);
-    let scale = (avail_w / bw as f32).min(avail_h / bh as f32) * size;
-    // Capped so a huge size on a huge canvas can't use unbounded memory.
-    let nw = ((bw as f32 * scale).round() as u32).clamp(1, 12000);
-    let nh = ((bh as f32 * scale).round() as u32).clamp(1, 12000);
-
-    let resized =
-        image::imageops::resize(&cropped, nw, nh, image::imageops::FilterType::CatmullRom);
-    // Centred, then moved by up to half the canvas size at -100 / +100. The
-    // subject may be pushed partly outside the canvas; it is simply clipped.
-    let move_x = fx.subject_x.clamp(-100, 100) as i64 * cw as i64 / 200;
-    let move_y = fx.subject_y.clamp(-100, 100) as i64 * ch as i64 / 200;
-    let x = (cw as i64 - nw as i64) / 2 + move_x;
-    let y = (ch as i64 - nh as i64) / 2 + move_y;
-    image::imageops::overlay(&mut canvas, &resized, x, y);
-    canvas
-}
-
 /// Adds a soft directional outer or inner shadow using the cutout's alpha as
 /// the shape. `strength` (1-100) controls blur radius, offset distance, and
 /// opacity; `angle_deg` is screen-space degrees (`0` = right, `90` = straight
@@ -407,43 +351,22 @@ pub struct Effects {
     pub grow: i32,
     /// Color defringe strength, 0 (off) to 100.
     pub defringe: u8,
-    /// Fit the cutout onto a canvas of exactly this size. Legacy field kept for
-    /// backwards compatibility with older saved presets.
-    pub canvas_width: Option<u32>,
-    pub canvas_height: Option<u32>,
-    /// Proportional output scaling as a percentage (10-100; 100 or None = original size).
-    pub scale_percent: Option<u32>,
-    /// Optional explicit output width/height in pixels (clamped to native size, downscaling only).
-    pub target_width: Option<u32>,
-    pub target_height: Option<u32>,
-    /// Where the subject sits on the canvas (only used with a canvas size).
-    /// Padding: percent of the canvas kept free on each side, 0 to 40;
-    /// missing means 6, the original margin.
-    pub padding: Option<u32>,
-    /// Subject size as a percent of what fits inside the padding, 20 to 300;
-    /// 0 (missing) means 100.
-    pub subject_size: u32,
-    /// Subject position, -100 to 100 on each axis; 0 is centred and 100 moves
-    /// it half the canvas size to the right / down.
-    pub subject_x: i32,
-    pub subject_y: i32,
     /// Drop shadow strength, 0 (off) to 100.
     pub shadow: u8,
     /// Shadow direction angle in degrees (0=right, 90=down [default], 180=left, 270=up).
     pub shadow_angle: Option<f32>,
     /// Shadow mode: "outer" (default) or "inner" (recessed embed).
     pub shadow_mode: String,
-    /// Trim the empty space around the subject (ignored when a canvas size is set).
+    /// Trim the empty transparent margins around the subject.
     pub auto_crop: bool,
     /// Brightness, contrast and saturation, each -100 to 100. 0 = unchanged.
     pub brightness: i32,
     pub contrast: i32,
     pub saturation: i32,
-    /// Mirror the cutout, and turn it by `rotate` quarter turns (0-3, clockwise).
+    /// Mirror the cutout horizontally or vertically.
     pub flip_h: bool,
     pub flip_v: bool,
-    pub rotate: u8,
-    /// Sticker outline width, 0 (off) to 100, and its color as "#rrggbb".
+    /// Outline width, 0 (off) to 100, and its color as "#rrggbb".
     pub outline: u8,
     pub outline_color: String,
     /// Gradient to put behind the cutout. None = no gradient.
@@ -453,26 +376,11 @@ pub struct Effects {
 }
 
 impl Effects {
-    pub fn canvas(&self) -> Option<(u32, u32)> {
-        match (self.canvas_width, self.canvas_height) {
-            (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
-            _ => None,
-        }
-    }
-
-    pub fn has_scaling(&self) -> bool {
-        self.target_width.is_some_and(|w| w > 0)
-            || self.target_height.is_some_and(|h| h > 0)
-            || self.scale_percent.is_some_and(|p| p > 0 && p != 100)
-    }
-
     /// True when nothing here changes the cutout.
     pub fn is_default(&self) -> bool {
         self.edge == 0
             && self.grow == 0
             && self.defringe == 0
-            && self.canvas().is_none()
-            && !self.has_scaling()
             && self.shadow == 0
             && !self.auto_crop
             && self.brightness == 0
@@ -480,7 +388,6 @@ impl Effects {
             && self.saturation == 0
             && !self.flip_h
             && !self.flip_v
-            && self.rotate % 4 == 0
             && self.outline == 0
             && self.gradient.is_none()
             && self.blur_bg == 0
@@ -663,7 +570,7 @@ pub struct Gradient {
     pub angle: f32,
 }
 
-/// Mirrors and turns the cutout.
+/// Mirrors the cutout horizontally or vertically.
 fn orient_rgba(mut img: RgbaImage, fx: &Effects) -> RgbaImage {
     if fx.flip_h {
         img = image::imageops::flip_horizontal(&img);
@@ -671,12 +578,7 @@ fn orient_rgba(mut img: RgbaImage, fx: &Effects) -> RgbaImage {
     if fx.flip_v {
         img = image::imageops::flip_vertical(&img);
     }
-    match fx.rotate % 4 {
-        1 => image::imageops::rotate90(&img),
-        2 => image::imageops::rotate180(&img),
-        3 => image::imageops::rotate270(&img),
-        _ => img,
-    }
+    img
 }
 
 /// Same as `orient_rgba`, for the photo used as a blurred background.
@@ -687,12 +589,7 @@ fn orient_dynamic(mut img: DynamicImage, fx: &Effects) -> DynamicImage {
     if fx.flip_v {
         img = img.flipv();
     }
-    match fx.rotate % 4 {
-        1 => img.rotate90(),
-        2 => img.rotate180(),
-        3 => img.rotate270(),
-        _ => img,
-    }
+    img
 }
 
 /// Brightness, contrast and saturation of the subject's colors, each -100 to
@@ -873,56 +770,16 @@ pub fn flatten_over_blur(rgba: &RgbaImage, original: &DynamicImage, fx: &Effects
     composite_over(rgba, &make_blur_backdrop(original, fx, w, h))
 }
 
-/// Proportionally downscales `rgba` according to `fx.target_width`, `fx.target_height`,
-/// or `fx.scale_percent` without ever stretching or upscaling past 100% native size.
-fn scale_proportional(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
-    let (w, h) = rgba.dimensions();
-    if w == 0 || h == 0 || !fx.has_scaling() {
-        return rgba;
-    }
-
-    let (nw, nh) = if let Some(tw) = fx.target_width.filter(|&v| v > 0) {
-        let tw = tw.clamp(1, w);
-        let nh = ((h as f64) * (tw as f64) / (w as f64))
-            .round()
-            .clamp(1.0, h as f64) as u32;
-        (tw, nh)
-    } else if let Some(th) = fx.target_height.filter(|&v| v > 0) {
-        let th = th.clamp(1, h);
-        let nw = ((w as f64) * (th as f64) / (h as f64))
-            .round()
-            .clamp(1.0, w as f64) as u32;
-        (nw, th)
-    } else if let Some(pct) = fx.scale_percent.filter(|&p| p > 0 && p < 100) {
-        let factor = (pct.clamp(10, 100) as f64) / 100.0;
-        let nw = ((w as f64) * factor).round().clamp(1.0, w as f64) as u32;
-        let nh = ((h as f64) * factor).round().clamp(1.0, h as f64) as u32;
-        (nw, nh)
-    } else {
-        return rgba;
-    };
-
-    if (nw, nh) == (w, h) {
-        return rgba;
-    }
-    image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::CatmullRom)
-}
-
 /// Applies every look-changing setting to a cutout, in the one order used by
-/// previews, exports and copy-to-clipboard so they always agree: flip and
-/// rotate, edge position (shrink/grow), edge softness, color defringe, color
-/// adjust, legacy canvas size if set, sticker outline, drop shadow, auto-crop,
-/// and proportional output scaling.
+/// previews, exports and copy-to-clipboard so they always agree: flip, edge
+/// position (shrink/grow), edge softness, color defringe, color adjust,
+/// outline, directional shadow, and auto-crop.
 pub fn shape_cutout(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
     let mut rgba = orient_rgba(rgba, fx);
     adjust_edge_position(&mut rgba, fx.grow);
     refine_edges(&mut rgba, fx.edge);
     defringe(&mut rgba, fx.defringe);
     adjust_colors(&mut rgba, fx.brightness, fx.contrast, fx.saturation);
-    let canvas = fx.canvas();
-    if let Some((cw, ch)) = canvas {
-        rgba = fit_to_canvas(&rgba, cw, ch, fx);
-    }
     if fx.outline > 0 {
         let color = parse_hex_color(&fx.outline_color).unwrap_or([255, 255, 255]);
         add_outline(&mut rgba, fx.outline, color);
@@ -933,85 +790,10 @@ pub fn shape_cutout(rgba: RgbaImage, fx: &Effects) -> RgbaImage {
         add_shadow(&mut rgba, fx.shadow, angle, inner);
     }
     // Cropping comes last so the shadow is kept inside the cropped image.
-    if canvas.is_none() && fx.auto_crop {
+    if fx.auto_crop {
         rgba = crop_to_subject(rgba);
     }
-    if canvas.is_none() && fx.has_scaling() {
-        rgba = scale_proportional(rgba, fx);
-    }
     rgba
-}
-
-// ---------- Touch-up brush ----------
-
-/// One brush stroke painted in the touch-up editor, in image pixel coordinates.
-#[derive(serde::Deserialize)]
-pub struct BrushStroke {
-    /// true = erase (make transparent), false = restore (make visible again).
-    pub erase: bool,
-    /// Brush radius in image pixels.
-    pub radius: f32,
-    pub points: Vec<[f32; 2]>,
-}
-
-/// Paints one round, soft-edged dab of the brush onto the alpha channel.
-fn stamp_brush(img: &mut RgbaImage, cx: f32, cy: f32, r: f32, erase: bool) {
-    let (w, h) = img.dimensions();
-    let x0 = ((cx - r).floor() as i32).max(0);
-    let x1 = ((cx + r).ceil() as i32).min(w as i32 - 1);
-    let y0 = ((cy - r).floor() as i32).max(0);
-    let y1 = ((cy + r).ceil() as i32).min(h as i32 - 1);
-    if x0 > x1 || y0 > y1 {
-        return;
-    }
-
-    let inner = r * 0.8;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let dx = x as f32 + 0.5 - cx;
-            let dy = y as f32 + 0.5 - cy;
-            let d = (dx * dx + dy * dy).sqrt();
-            if d >= r {
-                continue;
-            }
-            let coverage = if d <= inner { 1.0 } else { (r - d) / (r - inner) };
-            let px = img.get_pixel_mut(x as u32, y as u32);
-            let a = px[3] as f32;
-            let new_a = if erase {
-                a * (1.0 - coverage)
-            } else {
-                a + (255.0 - a) * coverage
-            };
-            px[3] = new_a.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-}
-
-/// Paints brush strokes onto the cutout's alpha channel. The colors are left
-/// alone on purpose: the result file keeps the original photo's colors even
-/// where it is transparent, so "restore" only has to bring the alpha back.
-pub fn apply_brush_strokes(img: &mut RgbaImage, strokes: &[BrushStroke]) {
-    for stroke in strokes {
-        let r = stroke.radius.max(1.0);
-        let step = (r * 0.3).max(1.0);
-
-        match stroke.points.len() {
-            0 => {}
-            1 => stamp_brush(img, stroke.points[0][0], stroke.points[0][1], r, stroke.erase),
-            _ => {
-                for pair in stroke.points.windows(2) {
-                    let (ax, ay) = (pair[0][0], pair[0][1]);
-                    let (bx, by) = (pair[1][0], pair[1][1]);
-                    let dist = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
-                    let n = (dist / step).ceil().max(1.0) as u32;
-                    for i in 0..=n {
-                        let t = i as f32 / n as f32;
-                        stamp_brush(img, ax + (bx - ax) * t, ay + (by - ay) * t, r, stroke.erase);
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// Everything that shapes an exported file besides the cutout itself.
@@ -1162,40 +944,6 @@ pub fn apply_alpha_mask(base: &DynamicImage, mask: &[f32], width: u32, height: u
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn proportional_scaling_preserves_aspect_ratio_and_caps_at_100_percent() {
-        let src = RgbaImage::from_pixel(400, 200, image::Rgba([255, 0, 0, 255]));
-
-        let half = Effects {
-            scale_percent: Some(50),
-            ..Default::default()
-        };
-        let out_half = shape_cutout(src.clone(), &half);
-        assert_eq!(out_half.dimensions(), (200, 100));
-
-        let by_width = Effects {
-            target_width: Some(100),
-            ..Default::default()
-        };
-        let out_w = shape_cutout(src.clone(), &by_width);
-        assert_eq!(out_w.dimensions(), (100, 50));
-
-        // Requests larger than native dimensions clamp to 100% (no upscaling).
-        let by_height = Effects {
-            target_height: Some(300),
-            ..Default::default()
-        };
-        let out_h = shape_cutout(src.clone(), &by_height);
-        assert_eq!(out_h.dimensions(), (400, 200));
-
-        let over_pct = Effects {
-            scale_percent: Some(200),
-            ..Default::default()
-        };
-        let out_pct = shape_cutout(src, &over_pct);
-        assert_eq!(out_pct.dimensions(), (400, 200));
-    }
 
     #[test]
     fn directional_outer_shadow_casts_along_angle_in_all_quadrants() {

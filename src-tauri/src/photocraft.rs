@@ -1729,11 +1729,6 @@ pub async fn photocraft_apply_result(
         // the exact original canvas dimensions so in-place pasting aligns 1:1.
         let mut fx = effects.unwrap_or_default();
         fx.auto_crop = false;
-        fx.canvas_width = None;
-        fx.canvas_height = None;
-        fx.scale_percent = None;
-        fx.target_width = None;
-        fx.target_height = None;
         fx.blur_bg = 0;
         fx.gradient = None;
 

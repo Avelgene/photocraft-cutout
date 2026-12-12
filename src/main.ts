@@ -80,7 +80,7 @@ const resultFrame = document.getElementById("resultFrame") as HTMLElement;
 const originalZoomResetBtn = document.getElementById("originalZoomResetBtn") as HTMLButtonElement;
 const resultZoomResetBtn = document.getElementById("resultZoomResetBtn") as HTMLButtonElement;
 
-// ---------- Floating Hover Tooltips (works on enabled & disabled buttons) ----------
+// ---------- Floating Hover Tooltips (enabled controls only) ----------
 
 let tipTarget: HTMLElement | null = null;
 let tipTimer: number | undefined;
@@ -105,7 +105,17 @@ function setTip(el: HTMLElement | null, text: string) {
   }
 }
 
+function isControlDisabled(el: HTMLElement): boolean {
+  if (el.matches(":disabled")) return true;
+  if (el.getAttribute("aria-disabled") === "true") return true;
+  return false;
+}
+
 function showHoverTipFor(el: HTMLElement) {
+  if (isControlDisabled(el)) {
+    hideHoverTip();
+    return;
+  }
   const text = el.dataset.tip?.trim();
   if (!text) {
     hideHoverTip();
@@ -134,10 +144,9 @@ document.addEventListener("pointermove", (e) => {
     if (node === uiTooltip) continue;
     const h = (node as HTMLElement).closest?.<HTMLElement>("[data-tip]");
     if (h && h.dataset.tip) {
-      found = h;
+      if (!isControlDisabled(h)) found = h;
       break;
     }
-    // Stop searching behind opaque overlays/modals.
     if (node instanceof HTMLElement && node.classList.contains("settings-overlay") && !node.classList.contains("hidden")) {
       break;
     }
@@ -160,9 +169,33 @@ window.addEventListener("keydown", hideHoverTip, true);
 window.addEventListener("wheel", hideHoverTip, { passive: true });
 window.addEventListener("blur", hideHoverTip);
 
+// ---------- Range Slider Accent Progress Fill ----------
+
+function updateSliderFill(slider: HTMLInputElement) {
+  const min = Number(slider.min) || 0;
+  const max = Number(slider.max) || 100;
+  const val = Number(slider.value) || 0;
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  slider.style.setProperty("--slider-pct", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
+function syncAllSliderFills() {
+  for (const s of document.querySelectorAll<HTMLInputElement>('input[type="range"].edge-slider')) {
+    updateSliderFill(s);
+  }
+}
+
+document.addEventListener("input", (e) => {
+  const target = e.target;
+  if (target instanceof HTMLInputElement && target.type === "range" && target.classList.contains("edge-slider")) {
+    updateSliderFill(target);
+  }
+});
+
 // ---------- State ----------
 
 let currentImagePath: string | null = null;
+let currentSourceRgbPath: string | null = null;
 let currentImageWidth = 0;
 let currentImageHeight = 0;
 let currentResultPath: string | null = null;
@@ -316,7 +349,6 @@ function resetImageOrientation() {
   if (typeof exportOptions === "undefined") return;
   exportOptions.flipH = false;
   exportOptions.flipV = false;
-  exportOptions.rotate = 0;
 }
 
 function resetWorkspace() {
@@ -324,6 +356,7 @@ function resetWorkspace() {
   closeExportModal();
   closeReplaceConfirmModal();
   currentImagePath = null;
+  currentSourceRgbPath = null;
   currentImageWidth = 0;
   currentImageHeight = 0;
   currentResultPath = null;
@@ -331,9 +364,10 @@ function resetWorkspace() {
   currentSourceName = null;
   isProcessing = false;
   resetImageOrientation();
+  if (touchupActive) endTouchup();
   if (eraseActive) endErase();
-  eraseHistory = [];
-  void invoke("clear_erased").catch(() => {});
+  if (typeof clearWorkspaceHistory === "function") clearWorkspaceHistory();
+  void invoke("clear_session_files").catch(() => {});
 
   originalImg.src = "";
   resultImg.src = "";
@@ -352,6 +386,7 @@ function resetWorkspace() {
   if (typeof eraseBtn !== "undefined") eraseBtn.disabled = false;
   setStatus("");
   if (typeof updateExportUi === "function") updateExportUi();
+  if (typeof syncUndoRedoButtons === "function") syncUndoRedoButtons();
 
   setScreenView("dropzone");
 }
@@ -368,14 +403,15 @@ async function loadImageFromPath(path: string) {
     const info = await invoke<LoadedImageInfo>("load_image", { path });
 
     currentImagePath = info.path;
+    currentSourceRgbPath = info.path;
     currentImageWidth = info.width;
     currentImageHeight = info.height;
     currentSourceName = info.path;
     clearPhotoCraftLayerContext();
     syncPhotoCraftEditContext();
+    if (touchupActive) endTouchup();
     if (eraseActive) endErase();
-    eraseHistory = [];
-    void invoke("clear_erased").catch(() => {});
+    void invoke("clear_session_files").catch(() => {});
 
     currentResultPath = null;
     hasCutoutResult = false;
@@ -392,7 +428,7 @@ async function loadImageFromPath(path: string) {
         if (currentImagePath === loadedPath) originalImg.src = convertFileSrc(previewPath);
       } catch (err) {
         console.error("generate_preview failed:", err);
-        showToast("Couldn't show a preview of this image, but you can still remove its background.", true);
+        showToast("Preview unavailable. Background removal still works.", true);
       }
     };
     originalImg.src = convertFileSrc(info.path);
@@ -408,6 +444,7 @@ async function loadImageFromPath(path: string) {
     if (typeof eraseBtn !== "undefined") eraseBtn.disabled = false;
     setStatus("");
     updateExportUi();
+    initWorkspaceHistory(info.path);
 
     setScreenView("workspace");
   } catch (err) {
@@ -531,15 +568,15 @@ removeBgBtn.addEventListener("click", async () => {
   cancelBtn.classList.remove("hidden");
   eraseBtn.disabled = true;
   setResultActionsEnabled(false);
+  syncUndoRedoButtons();
   resultPlaceholder.classList.add("hidden");
   resultImg.classList.add("hidden");
   processingOverlay.classList.remove("hidden");
   processingLabel.textContent = "Removing background…";
   setStatus("Processing…");
 
-  const start = performance.now();
   try {
-    const sourcePath = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1].rgbPath : currentImagePath;
+    const sourcePath = currentSourceRgbPath ?? currentImagePath;
     const result = await invoke<RemoveBackgroundResult>("remove_background", {
       path: sourcePath,
       model: modelSelect.value || null,
@@ -547,17 +584,14 @@ removeBgBtn.addEventListener("click", async () => {
 
     currentResultPath = result.resultPath;
     hasCutoutResult = true;
-    if (eraseHistory.length > 0) {
-      eraseHistory[eraseHistory.length - 1].cutoutPath = result.resultPath;
-    }
     const src = convertFileSrc(result.resultPath);
     resultImg.src = src.startsWith("data:") ? src : `${src}?t=${Date.now()}`;
     resultImg.classList.remove("hidden");
     resultPlaceholder.classList.add("hidden");
-    // If any edge, scale, or shadow setting is active, swap in the adjusted version of the result.
     if (hasResultEffects()) void refreshResultPreview();
 
     setResultActionsEnabled(true);
+    commitWorkspaceSnapshot("Remove Background");
     setStatus(
       `Done in ${(result.elapsedMs / 1000).toFixed(1)}s${backendNote(result.backend)}`,
       "success",
@@ -571,7 +605,12 @@ removeBgBtn.addEventListener("click", async () => {
       showToast(message, true);
       setStatus("Background removal failed.", "error");
     }
-    resultPlaceholder.classList.remove("hidden");
+    if (currentResultPath) {
+      resultImg.classList.remove("hidden");
+      setResultActionsEnabled(true);
+    } else {
+      resultPlaceholder.classList.remove("hidden");
+    }
   } finally {
     isProcessing = false;
     removeBgBtn.disabled = false;
@@ -579,7 +618,7 @@ removeBgBtn.addEventListener("click", async () => {
     cancelBtn.classList.add("hidden");
     eraseBtn.disabled = false;
     processingOverlay.classList.add("hidden");
-    void start;
+    syncUndoRedoButtons();
   }
 });
 
@@ -595,7 +634,7 @@ cancelBtn.addEventListener("click", async () => {
   }
 });
 
-// ---------- Export options (format + background color) ----------
+// ---------- Style & Export options ----------
 
 type ExportFormat = "png" | "jpg" | "webp";
 type BackgroundMode = "transparent" | "color" | "image" | "gradient" | "blur";
@@ -617,18 +656,12 @@ interface ExportOptions {
   saturation: number; // -100 to 100
   flipH: boolean;
   flipV: boolean;
-  rotate: number; // quarter turns clockwise, 0-3
-  outline: number; // sticker outline width, 0 (off) to 100
+  outline: number; // outline width, 0 (off) to 100
   outlineColor: string; // "#rrggbb"
   gradientFrom: string; // "#rrggbb"
   gradientTo: string; // "#rrggbb"
   gradientAngle: number; // degrees, 0 = upwards (like CSS)
   blurBg: number; // blurred-photo background strength, 5 to 100
-  scaleMode: "percent" | "dimensions";
-  scalePercent: number; // 10-100, default 100
-  scaleAxis: "w" | "h"; // which pixel axis the user explicitly entered
-  scaleWidth: number | null; // explicit target width in pixels (aspect-ratio locked, max native)
-  scaleHeight: number | null; // explicit target height in pixels (aspect-ratio locked, max native)
   fileName: string; // pattern for exported file names: {name} = original name
 }
 
@@ -641,25 +674,22 @@ interface Hsv {
 const EXPORT_STORAGE_KEY = "cutout-export-options";
 const ACTIVE_PRESET_STORAGE_KEY = "cutout-active-preset";
 const DEFAULT_FILE_TEMPLATE = "{name}-cutout";
+const STYLE_NAME_MAX_CHARS = 15;
 const FORMAT_LABELS: Record<ExportFormat, string> = { png: "PNG", jpg: "JPG", webp: "WebP" };
 const FORMAT_DIALOG_NAMES: Record<ExportFormat, string> = {
   png: "PNG Image",
   jpg: "JPEG Image",
   webp: "WebP Image",
 };
-const WHEEL_RADIUS = 80; // matches the 160px .color-wheel in styles.css
+const WHEEL_RADIUS = 80;
 
 const exportOverlay = document.getElementById("exportOverlay") as HTMLElement;
 const exportPopover = document.getElementById("exportPopover") as HTMLElement;
 const exportTabs = document.getElementById("exportTabs") as HTMLElement;
 const exportCancelBtn = document.getElementById("exportCancelBtn") as HTMLButtonElement;
 const exportApplyBtn = document.getElementById("exportApplyBtn") as HTMLButtonElement;
-const bgTransparentNote = document.getElementById("bgTransparentNote") as HTMLElement;
 const formatToggle = document.getElementById("formatToggle") as HTMLElement;
 const exportSettingsHint = document.getElementById("exportSettingsHint") as HTMLElement;
-const scaleIncrementToggle = document.getElementById("scaleIncrementToggle") as HTMLElement;
-const scaleWidthInput = document.getElementById("scaleWidthInput") as HTMLInputElement;
-const scaleHeightInput = document.getElementById("scaleHeightInput") as HTMLInputElement;
 const bgModeToggle = document.getElementById("bgModeToggle") as HTMLElement;
 const colorPicker = document.getElementById("colorPicker") as HTMLElement;
 const colorWheel = document.getElementById("colorWheel") as HTMLElement;
@@ -699,15 +729,17 @@ const saturationSlider = document.getElementById("saturationSlider") as HTMLInpu
 const colorAdjustResetBtn = document.getElementById("colorAdjustResetBtn") as HTMLButtonElement;
 const flipHBtn = document.getElementById("flipHBtn") as HTMLButtonElement;
 const flipVBtn = document.getElementById("flipVBtn") as HTMLButtonElement;
-const rotateBtn = document.getElementById("rotateBtn") as HTMLButtonElement;
+const undoBtn = document.getElementById("undoBtn") as HTMLButtonElement;
+const redoBtn = document.getElementById("redoBtn") as HTMLButtonElement;
 const presetSelect = document.getElementById("presetSelect") as HTMLSelectElement;
 const presetName = document.getElementById("presetName") as HTMLInputElement;
 const presetSaveBtn = document.getElementById("presetSaveBtn") as HTMLButtonElement;
 const presetDeleteBtn = document.getElementById("presetDeleteBtn") as HTMLButtonElement;
-const presetMenuBtn = document.getElementById("presetMenuBtn") as HTMLButtonElement;
 const presetDropup = document.getElementById("presetDropup") as HTMLElement;
 const eyedropperBtn = document.getElementById("eyedropperBtn") as HTMLButtonElement;
 const exportOptionsBtn = document.getElementById("exportOptionsBtn") as HTMLButtonElement;
+const customOnnxToggleBtn = document.getElementById("customOnnxToggleBtn") as HTMLButtonElement;
+const customOnnxForm = document.getElementById("customOnnxForm") as HTMLElement;
 const addModelChooseBtn = document.getElementById("addModelChooseBtn") as HTMLButtonElement;
 const addModelFile = document.getElementById("addModelFile") as HTMLElement;
 const addModelName = document.getElementById("addModelName") as HTMLInputElement;
@@ -721,19 +753,13 @@ const copyBtn = document.getElementById("copyBtn") as HTMLButtonElement;
 const touchupBar = document.getElementById("touchupBar") as HTMLElement;
 const brushSize = document.getElementById("brushSize") as HTMLInputElement;
 const brushSizeVal = document.getElementById("brushSizeVal") as HTMLElement;
-const touchupUndoBtn = document.getElementById("touchupUndoBtn") as HTMLButtonElement;
-const touchupRedoBtn = document.getElementById("touchupRedoBtn") as HTMLButtonElement;
 const touchupCloseBtn = document.getElementById("touchupCloseBtn") as HTMLButtonElement;
 const refineCanvas = document.getElementById("refineCanvas") as HTMLCanvasElement;
 const refineDropCanvas = document.getElementById("refineDropCanvas") as HTMLCanvasElement;
-const refineEngineToggle = document.getElementById("refineEngineToggle") as HTMLElement;
 const refineClearBtn = document.getElementById("refineClearBtn") as HTMLButtonElement;
 const refineApplyBtn = document.getElementById("refineApplyBtn") as HTMLButtonElement;
 const originalModePill = document.getElementById("originalModePill") as HTMLElement;
 const resultModePill = document.getElementById("resultModePill") as HTMLElement;
-const vitmatteNotice = document.getElementById("vitmatteNotice") as HTMLElement;
-const vitmatteDownloadBtn = document.getElementById("vitmatteDownloadBtn") as HTMLButtonElement;
-const vitmatteDismissBtn = document.getElementById("vitmatteDismissBtn") as HTMLButtonElement;
 const brushCursor = document.getElementById("brushCursor") as HTMLElement;
 const fileNameTemplate = document.getElementById("fileNameTemplate") as HTMLInputElement;
 
@@ -809,18 +835,12 @@ function defaultExportOptions(): ExportOptions {
     saturation: 0,
     flipH: false,
     flipV: false,
-    rotate: 0,
     outline: 0,
     outlineColor: "#ffffff",
     gradientFrom: "#6c8cff",
     gradientTo: "#ff8f6b",
     gradientAngle: 135,
     blurBg: 50,
-    scaleMode: "percent",
-    scalePercent: 100,
-    scaleAxis: "w",
-    scaleWidth: null,
-    scaleHeight: null,
     fileName: DEFAULT_FILE_TEMPLATE,
   };
 }
@@ -828,17 +848,6 @@ function defaultExportOptions(): ExportOptions {
 function normalizeExportOptions(parsed: any): ExportOptions {
   const fallback = defaultExportOptions();
   if (!parsed || typeof parsed !== "object") return fallback;
-  const scaleMode = parsed.scaleMode === "dimensions" ? "dimensions" : "percent";
-  const scaleWidth =
-    typeof parsed.scaleWidth === "number" && Number.isFinite(parsed.scaleWidth) && parsed.scaleWidth >= 1
-      ? Math.min(12000, Math.round(parsed.scaleWidth))
-      : null;
-  const scaleHeight =
-    typeof parsed.scaleHeight === "number" && Number.isFinite(parsed.scaleHeight) && parsed.scaleHeight >= 1
-      ? Math.min(12000, Math.round(parsed.scaleHeight))
-      : null;
-  const scaleAxis: "w" | "h" =
-    parsed.scaleAxis === "h" || (scaleWidth === null && scaleHeight !== null) ? "h" : "w";
   const rawAngle = typeof parsed.shadowAngle === "number" && Number.isFinite(parsed.shadowAngle)
     ? ((Math.round(parsed.shadowAngle) % 360) + 360) % 360
     : 90;
@@ -865,18 +874,12 @@ function normalizeExportOptions(parsed: any): ExportOptions {
     saturation: clampInt(parsed.saturation, -100, 100, 0),
     flipH: parsed.flipH === true,
     flipV: parsed.flipV === true,
-    rotate: clampInt(parsed.rotate, 0, 3, 0),
     outline: clampInt(parsed.outline, 0, 100, 0),
     outlineColor: normalizeHex(parsed.outlineColor) ?? fallback.outlineColor,
     gradientFrom: normalizeHex(parsed.gradientFrom) ?? fallback.gradientFrom,
     gradientTo: normalizeHex(parsed.gradientTo) ?? fallback.gradientTo,
     gradientAngle: clampInt(parsed.gradientAngle, 0, 360, 135),
     blurBg: clampInt(parsed.blurBg, 5, 100, 50),
-    scaleMode: scaleMode === "dimensions" && (scaleWidth !== null || scaleHeight !== null) ? "dimensions" : "percent",
-    scalePercent: clampInt(parsed.scalePercent, 10, 100, 100),
-    scaleAxis,
-    scaleWidth,
-    scaleHeight,
     fileName:
       typeof parsed.fileName === "string" && parsed.fileName.trim()
         ? parsed.fileName.slice(0, 80)
@@ -889,10 +892,9 @@ function loadExportOptions(): ExportOptions {
     const raw = window.localStorage.getItem(EXPORT_STORAGE_KEY);
     if (!raw) return defaultExportOptions();
     const opts = normalizeExportOptions(JSON.parse(raw));
-    // Per-image orientation never persists across sessions.
+    // Per-image flip never persists across sessions.
     opts.flipH = false;
     opts.flipV = false;
-    opts.rotate = 0;
     return opts;
   } catch {
     return defaultExportOptions();
@@ -922,8 +924,8 @@ function setActivePresetName(name: string | null) {
 
 function saveExportOptions() {
   try {
-    // Save export preferences without per-image Flip/Rotate transforms.
-    const toStore: ExportOptions = { ...exportOptions, flipH: false, flipV: false, rotate: 0 };
+    // Save export preferences without per-image Flip transforms.
+    const toStore: ExportOptions = { ...exportOptions, flipH: false, flipV: false };
     window.localStorage.setItem(EXPORT_STORAGE_KEY, JSON.stringify(toStore));
   } catch (err) {
     console.warn("couldn't save export options:", err);
@@ -933,23 +935,12 @@ function saveExportOptions() {
 const exportOptions: ExportOptions = loadExportOptions();
 let hsv: Hsv = hexToHsv(exportOptions.color);
 
-/** Effective unscaled width/height of the current image after quarter-turn rotation. */
-function currentBaseDimensions(): { w: number; h: number } | null {
-  const w = currentImageWidth || originalImg.naturalWidth || 0;
-  const h = currentImageHeight || originalImg.naturalHeight || 0;
-  if (w <= 0 || h <= 0) return null;
-  return exportOptions.rotate % 2 === 1 ? { w: h, h: w } : { w, h };
-}
-
 /** Source image to use for Blurred background (respects any Object Eraser passes). */
 function currentBlurSourcePath(): string | null {
-  if (typeof eraseHistory !== "undefined" && eraseHistory.length > 0) {
-    return eraseHistory[eraseHistory.length - 1].rgbPath;
-  }
-  return currentImagePath;
+  return currentSourceRgbPath ?? currentImagePath;
 }
 
-/** Compares only Style fields (Background + Edges & Effects), leaving Export file config independent. */
+/** Compares only Style fields (Background + Edges & Effects), leaving Saving config independent. */
 function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
   return (
     a.bgMode === b.bgMode &&
@@ -973,7 +964,7 @@ function exportOptionsMatchPreset(a: ExportOptions, b: ExportOptions): boolean {
   );
 }
 
-/** Extracts only Style fields so applying a Style preset never overwrites Export config or Flip/Rotate. */
+/** Extracts only Style fields so applying a Style preset never overwrites Saving config or Flip. */
 function pickStyleFields(opts: ExportOptions): Partial<ExportOptions> {
   return {
     bgMode: opts.bgMode,
@@ -999,28 +990,11 @@ function pickStyleFields(opts: ExportOptions): Partial<ExportOptions> {
 
 /** All the look-changing settings, as the single `effects` object the backend commands take. */
 function effectParams() {
-  const useDims = exportOptions.scaleMode === "dimensions";
-  const base = currentBaseDimensions();
-  const rawW =
-    useDims && (exportOptions.scaleAxis === "w" || exportOptions.scaleHeight === null)
-      ? exportOptions.scaleWidth
-      : null;
-  const rawH =
-    useDims && rawW === null ? exportOptions.scaleHeight : null;
-  const targetWidth = rawW !== null ? (base ? Math.min(base.w, rawW) : rawW) : null;
-  const targetHeight = rawH !== null ? (base ? Math.min(base.h, rawH) : rawH) : null;
-  const clampedPct = Math.min(100, Math.max(10, exportOptions.scalePercent));
-  const scalePercent = !useDims && clampedPct < 100 ? clampedPct : null;
   return {
     effects: {
       edge: exportOptions.edge,
       grow: exportOptions.grow,
       defringe: exportOptions.defringe,
-      canvasWidth: null as number | null,
-      canvasHeight: null as number | null,
-      scalePercent,
-      targetWidth,
-      targetHeight,
       shadow: exportOptions.shadow,
       shadowAngle: exportOptions.shadowAngle,
       shadowMode: exportOptions.shadowMode,
@@ -1030,7 +1004,6 @@ function effectParams() {
       saturation: exportOptions.saturation,
       flipH: exportOptions.flipH,
       flipV: exportOptions.flipV,
-      rotate: exportOptions.rotate,
       outline: exportOptions.outline,
       outlineColor: exportOptions.outlineColor,
       gradient:
@@ -1053,9 +1026,6 @@ function hasResultEffects(): boolean {
     e.edge !== 0 ||
     e.grow !== 0 ||
     e.defringe !== 0 ||
-    e.scalePercent !== null ||
-    e.targetWidth !== null ||
-    e.targetHeight !== null ||
     e.shadow !== 0 ||
     e.autoCrop ||
     e.brightness !== 0 ||
@@ -1063,7 +1033,6 @@ function hasResultEffects(): boolean {
     e.saturation !== 0 ||
     e.flipH ||
     e.flipV ||
-    e.rotate !== 0 ||
     e.outline !== 0 ||
     e.blurBg !== 0
   );
@@ -1119,10 +1088,20 @@ function renderShadowDial() {
   }
   setTip(
     shadowAngleDial,
-    shadowOff
-      ? "Increase Shadow strength to adjust direction angle"
-      : `Shadow angle: ${Math.round(exportOptions.shadowAngle)}\u00b0 (drag to aim; snaps to 45\u00b0 ticks; double-click resets to 90\u00b0)`,
+    shadowOff ? "" : `${Math.round(exportOptions.shadowAngle)}\u00b0 (double-click resets)`,
   );
+}
+
+function formatStyleButtonText(name: string, modified: boolean): { text: string; truncated: boolean } {
+  const suffix = modified ? "*" : "";
+  const maxBase = STYLE_NAME_MAX_CHARS - suffix.length;
+  if (name.length > maxBase) {
+    return {
+      text: `${name.slice(0, Math.max(1, maxBase - 1))}\u2026${suffix}`,
+      truncated: true,
+    };
+  }
+  return { text: `${name}${suffix}`, truncated: false };
 }
 
 /** Refreshes everything that depends on the export & style options. */
@@ -1133,8 +1112,6 @@ function updateExportUi(updateHexField = true) {
   for (const btn of bgModeToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
     btn.classList.toggle("active", btn.dataset.bgMode === exportOptions.bgMode);
   }
-
-  bgTransparentNote.classList.toggle("hidden", exportOptions.bgMode !== "transparent");
 
   const showPicker = exportOptions.bgMode === "color";
   colorPicker.classList.toggle("hidden", !showPicker);
@@ -1166,49 +1143,6 @@ function updateExportUi(updateHexField = true) {
     btn.classList.toggle("active", (btn.dataset.autocrop === "on") === exportOptions.autoCrop);
   }
 
-  // Proportional scaling controls (25%–100% increments + aspect-locked X / Y inputs, max 100%).
-  for (const btn of scaleIncrementToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    const pct = Number(btn.dataset.scale);
-    btn.classList.toggle("active", exportOptions.scaleMode === "percent" && exportOptions.scalePercent === pct);
-  }
-  const baseDims = currentBaseDimensions();
-  scaleWidthInput.disabled = !baseDims;
-  scaleHeightInput.disabled = !baseDims;
-  if (baseDims) {
-    scaleWidthInput.max = String(baseDims.w);
-    scaleHeightInput.max = String(baseDims.h);
-    setTip(scaleWidthInput, `Output width in pixels (max ${baseDims.w}px)`);
-    setTip(scaleHeightInput, `Output height in pixels (max ${baseDims.h}px)`);
-  } else {
-    setTip(scaleWidthInput, "Open an image to enter exact pixel dimensions");
-    setTip(scaleHeightInput, "Open an image to enter exact pixel dimensions");
-  }
-  let shownW = "";
-  let shownH = "";
-  if (baseDims) {
-    if (exportOptions.scaleMode === "dimensions") {
-      if (exportOptions.scaleAxis === "h" && exportOptions.scaleHeight) {
-        const ch = Math.min(baseDims.h, exportOptions.scaleHeight);
-        shownH = String(ch);
-        shownW = String(Math.max(1, Math.min(baseDims.w, Math.round((ch * baseDims.w) / baseDims.h))));
-      } else if (exportOptions.scaleWidth) {
-        const cw = Math.min(baseDims.w, exportOptions.scaleWidth);
-        shownW = String(cw);
-        shownH = String(Math.max(1, Math.min(baseDims.h, Math.round((cw * baseDims.h) / baseDims.w))));
-      } else if (exportOptions.scaleHeight) {
-        const ch = Math.min(baseDims.h, exportOptions.scaleHeight);
-        shownH = String(ch);
-        shownW = String(Math.max(1, Math.min(baseDims.w, Math.round((ch * baseDims.w) / baseDims.h))));
-      }
-    } else {
-      const factor = Math.min(100, exportOptions.scalePercent) / 100;
-      shownW = String(Math.max(1, Math.round(baseDims.w * factor)));
-      shownH = String(Math.max(1, Math.round(baseDims.h * factor)));
-    }
-  }
-  if (document.activeElement !== scaleWidthInput) scaleWidthInput.value = shownW;
-  if (document.activeElement !== scaleHeightInput) scaleHeightInput.value = shownH;
-
   edgeResetBtn.disabled = exportOptions.edge === 0 && exportOptions.grow === 0 && exportOptions.defringe === 0;
   colorAdjustResetBtn.disabled =
     exportOptions.brightness === 0 && exportOptions.contrast === 0 && exportOptions.saturation === 0;
@@ -1220,15 +1154,6 @@ function updateExportUi(updateHexField = true) {
   outlineColor.value = exportOptions.outlineColor;
   flipHBtn.classList.toggle("active", exportOptions.flipH);
   flipVBtn.classList.toggle("active", exportOptions.flipV);
-  rotateBtn.classList.toggle("active", exportOptions.rotate !== 0);
-  setTip(
-    rotateBtn,
-    rotateBtn.disabled
-      ? (touchupActive || eraseActive ? "Close active tool to rotate Result" : "Remove background or erase first")
-      : exportOptions.rotate === 0
-        ? "Rotate Result 90\u00b0 clockwise"
-        : `Rotate Result 90\u00b0 clockwise (currently ${exportOptions.rotate * 90}\u00b0)`,
-  );
 
   if (typeof syncPresetActionButtons === "function") {
     syncPresetActionButtons();
@@ -1237,47 +1162,41 @@ function updateExportUi(updateHexField = true) {
   const jpgNeedsColor = exportOptions.format === "jpg" && exportOptions.bgMode === "transparent";
   const needsImage = imageMode && !exportOptions.bgImagePath;
   const hint = jpgNeedsColor
-    ? "JPG doesn't support transparency, so transparent areas will save as white."
+    ? "JPG saves transparent areas as white."
     : needsImage
-      ? "Choose a picture to put behind the cutout. Until then the background stays transparent."
+      ? "Choose a background image."
       : "";
   exportHint.classList.toggle("hidden", !hint);
   exportHint.textContent = hint;
   exportSettingsHint.classList.toggle("hidden", !jpgNeedsColor);
   exportSettingsHint.textContent = jpgNeedsColor
-    ? "JPG doesn't support transparency — transparent backgrounds will save as white (change under Style › Background)."
+    ? "JPG saves transparent backgrounds as white."
     : "";
 
-  // Style split button state & label (always concise "Style", accented when non-default style is active).
+  // Single Style button: shows active preset name (max 15 chars) or "Style" for Default.
   const savedList = typeof loadPresets === "function" ? loadPresets() : [];
   const matchedPreset = activePresetName ? savedList.find((p) => p.name === activePresetName) : undefined;
   const isDefaultStyle = exportOptionsMatchPreset(exportOptions, defaultExportOptions());
-  const styleTipBase = matchedPreset
-    ? `Background & Effects (preset: ${matchedPreset.name}${!exportOptionsMatchPreset(exportOptions, normalizeExportOptions(matchedPreset.options)) ? " *" : ""})`
-    : isDefaultStyle
-      ? "Adjust Background, Edges, Shadow, Outline, and Color"
-      : "Background & Effects (custom style active)";
+  let buttonText = isDefaultStyle ? "Style" : "Style *";
+  let styleTip = "";
+  if (matchedPreset) {
+    const modified = !exportOptionsMatchPreset(exportOptions, normalizeExportOptions(matchedPreset.options));
+    const formatted = formatStyleButtonText(matchedPreset.name, modified);
+    buttonText = formatted.text;
+    if (formatted.truncated) styleTip = matchedPreset.name;
+  }
 
-  exportOptionsBtn.classList.toggle("has-style", !isDefaultStyle);
+  exportOptionsBtn.classList.toggle("has-style", !isDefaultStyle || !!matchedPreset);
   const label = exportOptionsBtn.querySelector<HTMLElement>(".export-preset-name");
-  if (label) label.textContent = "Style";
-  setTip(
-    exportOptionsBtn,
-    exportOptionsBtn.disabled ? "Remove background or erase first to style the result" : styleTipBase,
-  );
-  setTip(
-    presetMenuBtn,
-    presetMenuBtn.disabled ? "Remove background or erase first to apply a style preset" : "Switch saved Style presets",
-  );
+  if (label) label.textContent = buttonText;
+  setTip(exportOptionsBtn, styleTip);
 
   if (document.activeElement !== fileNameTemplate) fileNameTemplate.value = exportOptions.fileName;
   const fmtLabel = FORMAT_LABELS[exportOptions.format];
   if (typeof pcSourceLayerId !== "undefined" && pcSourceLayerId !== null) {
     exportBtn.textContent = "Save Copy";
-    setTip(exportBtn, exportBtn.disabled ? "Remove background or erase first" : `Save a ${fmtLabel} copy to disk`);
   } else {
     exportBtn.textContent = `Save ${fmtLabel}`;
-    setTip(exportBtn, exportBtn.disabled ? "Remove background or erase first" : `Save Result as ${fmtLabel}`);
   }
 
   // Show the chosen background behind the result so it's visible before saving.
@@ -1289,6 +1208,8 @@ function updateExportUi(updateHexField = true) {
   resultImg.style.backgroundImage = backdropImage ? `url("${convertFileSrc(backdropImage)}")` : (gradientCss ?? "");
   resultImg.style.backgroundSize = "cover";
   resultImg.style.backgroundPosition = "center";
+
+  syncAllSliderFills();
 }
 
 function setColorFromHsv() {
@@ -1620,6 +1541,7 @@ flipHBtn.addEventListener("click", () => {
   saveExportOptions();
   updateExportUi();
   scheduleResultPreview();
+  commitWorkspaceSnapshot("Flip horizontally");
 });
 
 flipVBtn.addEventListener("click", () => {
@@ -1628,95 +1550,11 @@ flipVBtn.addEventListener("click", () => {
   saveExportOptions();
   updateExportUi();
   scheduleResultPreview();
+  commitWorkspaceSnapshot("Flip vertically");
 });
 
-rotateBtn.addEventListener("click", () => {
-  if (rotateBtn.disabled) return;
-  exportOptions.rotate = (exportOptions.rotate + 1) % 4;
-  saveExportOptions();
-  updateExportUi();
-  scheduleResultPreview();
-});
-
-// ----- Proportional Scaling (25%-100% increments + aspect-locked X / Y inputs, max 100%) -----
-
-scaleIncrementToggle.addEventListener("click", (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
-  if (!btn) return;
-  const pct = Number(btn.dataset.scale);
-  if (!Number.isFinite(pct) || pct < 10 || pct > 100) return;
-  exportOptions.scaleMode = "percent";
-  exportOptions.scalePercent = pct;
-  exportOptions.scaleAxis = "w";
-  exportOptions.scaleWidth = null;
-  exportOptions.scaleHeight = null;
-  saveExportOptions();
-  updateExportUi();
-  scheduleResultPreview();
-});
-
-scaleWidthInput.addEventListener("input", () => {
-  const raw = scaleWidthInput.value.trim();
-  if (!raw) {
-    exportOptions.scaleMode = "percent";
-    exportOptions.scalePercent = 100;
-    exportOptions.scaleAxis = "w";
-    exportOptions.scaleWidth = null;
-    exportOptions.scaleHeight = null;
-    saveExportOptions();
-    updateExportUi();
-    scheduleResultPreview();
-    return;
-  }
-  const value = Math.round(Number(raw));
-  if (!Number.isFinite(value) || value < 1) return;
-  const base = currentBaseDimensions();
-  const maxW = base ? base.w : 12000;
-  const clampedW = Math.min(maxW, value);
-  if (clampedW !== value) scaleWidthInput.value = String(clampedW);
-  const linkedH = base ? Math.max(1, Math.min(base.h, Math.round((clampedW * base.h) / base.w))) : null;
-  exportOptions.scaleMode = "dimensions";
-  exportOptions.scaleAxis = "w";
-  exportOptions.scaleWidth = clampedW;
-  exportOptions.scaleHeight = linkedH;
-  if (linkedH !== null) scaleHeightInput.value = String(linkedH);
-  saveExportOptions();
-  updateExportUi();
-  scheduleResultPreview();
-});
-
-scaleHeightInput.addEventListener("input", () => {
-  const raw = scaleHeightInput.value.trim();
-  if (!raw) {
-    exportOptions.scaleMode = "percent";
-    exportOptions.scalePercent = 100;
-    exportOptions.scaleAxis = "w";
-    exportOptions.scaleWidth = null;
-    exportOptions.scaleHeight = null;
-    saveExportOptions();
-    updateExportUi();
-    scheduleResultPreview();
-    return;
-  }
-  const value = Math.round(Number(raw));
-  if (!Number.isFinite(value) || value < 1) return;
-  const base = currentBaseDimensions();
-  const maxH = base ? base.h : 12000;
-  const clampedH = Math.min(maxH, value);
-  if (clampedH !== value) scaleHeightInput.value = String(clampedH);
-  const linkedW = base ? Math.max(1, Math.min(base.w, Math.round((clampedH * base.w) / base.h))) : null;
-  exportOptions.scaleMode = "dimensions";
-  exportOptions.scaleAxis = "h";
-  exportOptions.scaleHeight = clampedH;
-  exportOptions.scaleWidth = linkedW;
-  if (linkedW !== null) scaleWidthInput.value = String(linkedW);
-  saveExportOptions();
-  updateExportUi();
-  scheduleResultPreview();
-});
-
-// Eyedropper: pick a background color from anywhere on screen (for example
-// from the photo itself). Only shown where the WebView supports it.
+// Eyedropper: pick a background color from anywhere on screen.
+// Only shown where the WebView supports it.
 if (!("EyeDropper" in window)) eyedropperBtn.classList.add("hidden");
 eyedropperBtn.addEventListener("click", async () => {
   try {
@@ -1776,7 +1614,9 @@ function renderPresetSelect(selectedName = activePresetName ?? "") {
   presetSelect.value = list.some((p) => p.name === selectedName) ? selectedName : "";
 }
 
-function applyDefaultPreset() {
+function applyDefaultPreset(recordHistory = false) {
+  const changed =
+    activePresetName !== null || !exportOptionsMatchPreset(exportOptions, defaultExportOptions());
   Object.assign(exportOptions, pickStyleFields(defaultExportOptions()));
   setActivePresetName(null);
   hsv = hexToHsv(exportOptions.color);
@@ -1784,6 +1624,7 @@ function applyDefaultPreset() {
   renderPresetSelect("");
   updateExportUi();
   scheduleResultPreview();
+  if (recordHistory && changed) commitWorkspaceSnapshot("Style: Default");
 }
 
 function syncPresetActionButtons() {
@@ -1792,8 +1633,10 @@ function syncPresetActionButtons() {
   presetDeleteBtn.disabled = !presetSelect.value;
 }
 
-function applyPreset(preset: Preset) {
+function applyPreset(preset: Preset, recordHistory = false) {
   const normalized = normalizeExportOptions(preset.options);
+  const changed =
+    activePresetName !== preset.name || !exportOptionsMatchPreset(exportOptions, normalized);
   Object.assign(exportOptions, pickStyleFields(normalized));
   setActivePresetName(preset.name);
   hsv = hexToHsv(exportOptions.color);
@@ -1801,11 +1644,12 @@ function applyPreset(preset: Preset) {
   renderPresetSelect(preset.name);
   updateExportUi();
   scheduleResultPreview();
+  if (recordHistory && changed) commitWorkspaceSnapshot(`Style: ${preset.name}`);
 }
 
 function closeAllPresetDropups() {
   presetDropup.classList.add("hidden");
-  presetMenuBtn.setAttribute("aria-expanded", "false");
+  exportOptionsBtn.setAttribute("aria-expanded", "false");
 }
 
 function renderPresetDropup(menu: HTMLElement) {
@@ -1819,7 +1663,7 @@ function renderPresetDropup(menu: HTMLElement) {
   defBtn.role = "menuitem";
   defBtn.textContent = "Default";
   defBtn.addEventListener("click", () => {
-    applyDefaultPreset();
+    applyDefaultPreset(true);
     closeAllPresetDropups();
   });
   menu.appendChild(defBtn);
@@ -1837,7 +1681,7 @@ function renderPresetDropup(menu: HTMLElement) {
       btn.role = "menuitem";
       btn.textContent = p.name;
       btn.addEventListener("click", () => {
-        applyPreset(p);
+        applyPreset(p, true);
         closeAllPresetDropups();
       });
       menu.appendChild(btn);
@@ -1860,15 +1704,19 @@ function renderPresetDropup(menu: HTMLElement) {
   menu.appendChild(editBtn);
 }
 
-presetMenuBtn.addEventListener("click", (e) => {
+exportOptionsBtn.addEventListener("click", (e) => {
   e.stopPropagation();
-  if (presetMenuBtn.disabled) return;
+  if (exportOptionsBtn.disabled) return;
+  if (!exportOverlay.classList.contains("hidden")) {
+    applyExportModal();
+    return;
+  }
   const opening = presetDropup.classList.contains("hidden");
   closeAllPresetDropups();
   if (opening) {
     renderPresetDropup(presetDropup);
     presetDropup.classList.remove("hidden");
-    presetMenuBtn.setAttribute("aria-expanded", "true");
+    exportOptionsBtn.setAttribute("aria-expanded", "true");
   }
 });
 
@@ -1884,21 +1732,21 @@ presetName.addEventListener("input", syncPresetActionButtons);
 presetSelect.addEventListener("change", () => {
   syncPresetActionButtons();
   if (!presetSelect.value) {
-    applyDefaultPreset();
+    applyDefaultPreset(false);
     return;
   }
   const preset = loadPresets().find((p) => p.name === presetSelect.value);
-  if (preset) applyPreset(preset);
+  if (preset) applyPreset(preset, false);
 });
 
 presetSaveBtn.addEventListener("click", () => {
-  const name = presetName.value.trim();
+  const name = presetName.value.trim().slice(0, STYLE_NAME_MAX_CHARS);
   if (!name) {
-    showToast("Type a name for the style preset first.", true);
+    showToast("Type a style name first.", true);
     return;
   }
   if (name.toLowerCase() === "default") {
-    showToast("\"Default\" is reserved. Choose another preset name.", true);
+    showToast("\"Default\" is reserved.", true);
     return;
   }
   const list = loadPresets().filter((p) => p.name.toLowerCase() !== name.toLowerCase());
@@ -1909,20 +1757,26 @@ presetSaveBtn.addEventListener("click", () => {
   renderPresetSelect(name);
   presetName.value = "";
   updateExportUi();
-  showToast(`Saved style preset "${name}".`);
+  showToast(`Saved "${name}".`);
 });
 
 presetDeleteBtn.addEventListener("click", () => {
   const name = presetSelect.value;
   if (!name) {
-    showToast("Choose a style preset to delete first.", true);
+    showToast("Choose a style to delete.", true);
     return;
   }
   storePresets(loadPresets().filter((p) => p.name !== name));
   if (activePresetName === name) setActivePresetName(null);
   renderPresetSelect("");
   updateExportUi();
-  showToast(`Deleted style preset "${name}".`);
+  showToast(`Deleted "${name}".`);
+});
+
+customOnnxToggleBtn.addEventListener("click", () => {
+  const opening = customOnnxForm.classList.contains("hidden");
+  customOnnxForm.classList.toggle("hidden", !opening);
+  customOnnxToggleBtn.textContent = opening ? "Hide" : "Import .onnx\u2026";
 });
 
 // ----- Custom models: import your own ONNX model and describe it -----
@@ -2087,6 +1941,7 @@ function openExportModal(tab?: ExportTab) {
   exportOverlay.classList.remove("hidden");
   renderPresetSelect(activePresetName ?? "");
   updateExportUi();
+  syncUndoRedoButtons();
   if (exportOptions.bgMode === "color") {
     requestAnimationFrame(() => renderColorPicker(false));
   }
@@ -2096,13 +1951,22 @@ function closeExportModal() {
   window.clearTimeout(edgeTimer);
   exportSnapshot = null;
   exportOverlay.classList.add("hidden");
+  syncUndoRedoButtons();
 }
 
 function applyExportModal() {
+  const prev = exportSnapshot;
   exportSnapshot = null;
   saveExportOptions();
   updateExportUi();
   exportOverlay.classList.add("hidden");
+  if (
+    prev &&
+    (!exportOptionsMatchPreset(prev.options, exportOptions) || prev.presetName !== activePresetName)
+  ) {
+    commitWorkspaceSnapshot(activePresetName ? `Style: ${activePresetName}` : "Style");
+  }
+  syncUndoRedoButtons();
 }
 
 function cancelExportModal() {
@@ -2118,11 +1982,7 @@ function cancelExportModal() {
     void refreshResultPreview();
   }
   exportOverlay.classList.add("hidden");
-}
-
-function toggleExportModal() {
-  if (exportOverlay.classList.contains("hidden")) openExportModal();
-  else applyExportModal();
+  syncUndoRedoButtons();
 }
 
 for (const tabBtn of exportTabs.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
@@ -2132,27 +1992,307 @@ for (const tabBtn of exportTabs.querySelectorAll<HTMLButtonElement>(".settings-t
   });
 }
 
-for (const btn of document.querySelectorAll<HTMLButtonElement>(".export-options-btn")) {
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (btn.disabled) return;
-    toggleExportModal();
-  });
-}
-
 exportCancelBtn.addEventListener("click", cancelExportModal);
 exportApplyBtn.addEventListener("click", applyExportModal);
 
-// ---------- Refine Cutout (AI highlight Keep / Drop on Original) ----------
+// ---------- Unified Undo / Redo (full scope outside paint tools; scoped while painting) ----------
 
-/** A stroke as drawn on an overlay canvas (also used by Object Eraser). */
-interface OverlayStroke {
-  erase: boolean;
-  width: number; // canvas pixels
-  points: [number, number][];
+const MAX_HISTORY_STEPS = 50;
+
+interface WorkspaceSnapshot {
+  label: string;
+  sourceRgbPath: string;
+  resultPath: string | null;
+  hasCutoutResult: boolean;
+  style: Partial<ExportOptions>;
+  presetName: string | null;
+  flipH: boolean;
+  flipV: boolean;
 }
 
-type RefineEngine = "local" | "vitmatte";
+let workspaceHistory: WorkspaceSnapshot[] = [];
+let historyIndex = -1;
+/** While Refine Cutout or Erase Object is open, Undo cannot cross below this index until closed. */
+let historyFloor = 0;
+let historyBusy = false;
+
+function captureWorkspaceSnapshot(label: string): WorkspaceSnapshot {
+  return {
+    label,
+    sourceRgbPath: currentSourceRgbPath ?? currentImagePath ?? "",
+    resultPath: currentResultPath,
+    hasCutoutResult,
+    style: JSON.parse(JSON.stringify(pickStyleFields(exportOptions))),
+    presetName: activePresetName,
+    flipH: exportOptions.flipH,
+    flipV: exportOptions.flipV,
+  };
+}
+
+function clearWorkspaceHistory() {
+  workspaceHistory = [];
+  historyIndex = -1;
+  historyFloor = 0;
+  syncUndoRedoButtons();
+}
+
+function initWorkspaceHistory(imagePath: string) {
+  currentSourceRgbPath = imagePath;
+  workspaceHistory = [captureWorkspaceSnapshot("Initial")];
+  historyIndex = 0;
+  historyFloor = 0;
+  syncUndoRedoButtons();
+}
+
+function commitWorkspaceSnapshot(label: string) {
+  if (!currentImagePath) return;
+  if (historyIndex < workspaceHistory.length - 1) {
+    workspaceHistory = workspaceHistory.slice(0, historyIndex + 1);
+  }
+  workspaceHistory.push(captureWorkspaceSnapshot(label));
+  if (workspaceHistory.length > MAX_HISTORY_STEPS) {
+    const overflow = workspaceHistory.length - MAX_HISTORY_STEPS;
+    workspaceHistory = workspaceHistory.slice(overflow);
+    historyFloor = Math.max(0, historyFloor - overflow);
+  }
+  historyIndex = workspaceHistory.length - 1;
+  syncUndoRedoButtons();
+}
+
+function canUseHistoryNow(): boolean {
+  if (!currentImagePath || historyIndex < 0 || historyBusy || isProcessing || touchupBusy || eraseBusy) {
+    return false;
+  }
+  if (!exportOverlay.classList.contains("hidden")) return false;
+  if (!settingsOverlay.classList.contains("hidden")) return false;
+  if (!welcomeOverlay.classList.contains("hidden")) return false;
+  if (!replaceConfirmOverlay.classList.contains("hidden")) return false;
+  return true;
+}
+
+function syncUndoRedoButtons() {
+  if (typeof undoBtn === "undefined" || typeof redoBtn === "undefined") return;
+  const ready = canUseHistoryNow();
+  let canUndo = false;
+  let canRedo = false;
+  let undoLabel = "";
+  let redoLabel = "";
+
+  if (ready) {
+    if (touchupActive) {
+      if (refineStrokes.length > 0) {
+        canUndo = true;
+        undoLabel = "Undo stroke (Ctrl+Z)";
+      } else if (historyIndex > historyFloor) {
+        canUndo = true;
+        undoLabel = `Undo ${workspaceHistory[historyIndex].label} (Ctrl+Z)`;
+      }
+      if (refineUndoneStrokes.length > 0) {
+        canRedo = true;
+        redoLabel = "Redo stroke (Ctrl+Y)";
+      } else if (refineStrokes.length === 0 && historyIndex < workspaceHistory.length - 1) {
+        canRedo = true;
+        redoLabel = `Redo ${workspaceHistory[historyIndex + 1].label} (Ctrl+Y)`;
+      }
+    } else if (eraseActive) {
+      if (erasePending.length > 0) {
+        canUndo = true;
+        undoLabel = "Undo stroke (Ctrl+Z)";
+      } else if (historyIndex > historyFloor) {
+        canUndo = true;
+        undoLabel = `Undo ${workspaceHistory[historyIndex].label} (Ctrl+Z)`;
+      }
+      if (eraseUndoneStrokes.length > 0) {
+        canRedo = true;
+        redoLabel = "Redo stroke (Ctrl+Y)";
+      } else if (erasePending.length === 0 && historyIndex < workspaceHistory.length - 1) {
+        canRedo = true;
+        redoLabel = `Redo ${workspaceHistory[historyIndex + 1].label} (Ctrl+Y)`;
+      }
+    } else {
+      if (historyIndex > 0) {
+        canUndo = true;
+        undoLabel = `Undo ${workspaceHistory[historyIndex].label} (Ctrl+Z)`;
+      }
+      if (historyIndex < workspaceHistory.length - 1) {
+        canRedo = true;
+        redoLabel = `Redo ${workspaceHistory[historyIndex + 1].label} (Ctrl+Y)`;
+      }
+    }
+  }
+
+  undoBtn.disabled = !canUndo;
+  redoBtn.disabled = !canRedo;
+  setTip(undoBtn, canUndo ? undoLabel : "");
+  setTip(redoBtn, canRedo ? redoLabel : "");
+}
+
+async function restoreWorkspaceSnapshot(snap: WorkspaceSnapshot) {
+  currentSourceRgbPath = snap.sourceRgbPath || currentImagePath;
+  currentResultPath = snap.resultPath;
+  hasCutoutResult = snap.hasCutoutResult;
+
+  Object.assign(exportOptions, pickStyleFields({ ...defaultExportOptions(), ...snap.style }));
+  exportOptions.flipH = snap.flipH;
+  exportOptions.flipV = snap.flipV;
+  setActivePresetName(snap.presetName);
+  hsv = hexToHsv(exportOptions.color);
+  saveExportOptions();
+  renderPresetSelect(activePresetName ?? "");
+
+  if (currentResultPath) {
+    resultImg.classList.remove("hidden");
+    resultPlaceholder.classList.add("hidden");
+    if (touchupActive || eraseActive) {
+      // Paint tools work on the raw un-transformed result so coordinates stay 1:1.
+      await showResultFile(currentResultPath);
+    } else if (hasResultEffects()) {
+      await refreshResultPreview();
+    } else {
+      await showResultFile(currentResultPath);
+    }
+    setResultActionsEnabled(true);
+  } else {
+    resultImg.src = "";
+    resultImg.classList.add("hidden");
+    resultPlaceholder.classList.remove("hidden");
+    setResultActionsEnabled(false);
+  }
+
+  if (touchupActive) {
+    positionTouchupCanvas();
+    updateRefineButtons();
+  }
+  if (eraseActive) {
+    if (hasCutoutResult && currentResultPath) {
+      eraseResultCanvas.classList.remove("hidden");
+      resultFrame.classList.add("paint-active");
+      resultModePill.textContent = "Paint to Erase";
+      resultModePill.classList.remove("hidden");
+    } else {
+      eraseResultCanvas.classList.add("hidden");
+      resultFrame.classList.remove("paint-active");
+      resultModePill.classList.add("hidden");
+    }
+    positionEraseCanvas();
+    updateEraseButtons();
+  }
+  updateExportUi();
+  syncUndoRedoButtons();
+}
+
+async function performUndo() {
+  if (!canUseHistoryNow()) return;
+
+  if (touchupActive) {
+    if (refineStrokes.length > 0) {
+      refineUndoneStrokes.push(refineStrokes.pop()!);
+      redrawRefineOverlay();
+      updateRefineButtons();
+      syncUndoRedoButtons();
+      return;
+    }
+    if (historyIndex <= historyFloor) return;
+    refineUndoneStrokes = [];
+  } else if (eraseActive) {
+    if (erasePending.length > 0) {
+      eraseUndoneStrokes.push(erasePending.pop()!);
+      redrawEraseOverlay();
+      updateEraseButtons();
+      syncUndoRedoButtons();
+      return;
+    }
+    if (historyIndex <= historyFloor) return;
+    eraseUndoneStrokes = [];
+  } else {
+    if (historyIndex <= 0) return;
+  }
+
+  historyBusy = true;
+  syncUndoRedoButtons();
+  try {
+    const undoneLabel = workspaceHistory[historyIndex].label;
+    historyIndex -= 1;
+    await restoreWorkspaceSnapshot(workspaceHistory[historyIndex]);
+    setStatus(`Undid ${undoneLabel}.`);
+  } catch (err) {
+    console.error("undo failed:", err);
+    showToast(readableError(err), true);
+  } finally {
+    historyBusy = false;
+    syncUndoRedoButtons();
+  }
+}
+
+async function performRedo() {
+  if (!canUseHistoryNow()) return;
+
+  if (touchupActive) {
+    if (refineUndoneStrokes.length > 0) {
+      refineStrokes.push(refineUndoneStrokes.pop()!);
+      redrawRefineOverlay();
+      updateRefineButtons();
+      syncUndoRedoButtons();
+      return;
+    }
+    if (refineStrokes.length > 0 || historyIndex >= workspaceHistory.length - 1) return;
+  } else if (eraseActive) {
+    if (eraseUndoneStrokes.length > 0) {
+      erasePending.push(eraseUndoneStrokes.pop()!);
+      redrawEraseOverlay();
+      updateEraseButtons();
+      syncUndoRedoButtons();
+      return;
+    }
+    if (erasePending.length > 0 || historyIndex >= workspaceHistory.length - 1) return;
+  } else {
+    if (historyIndex >= workspaceHistory.length - 1) return;
+  }
+
+  historyBusy = true;
+  syncUndoRedoButtons();
+  try {
+    historyIndex += 1;
+    const redoneLabel = workspaceHistory[historyIndex].label;
+    await restoreWorkspaceSnapshot(workspaceHistory[historyIndex]);
+    setStatus(`Redid ${redoneLabel}.`);
+  } catch (err) {
+    console.error("redo failed:", err);
+    showToast(readableError(err), true);
+  } finally {
+    historyBusy = false;
+    syncUndoRedoButtons();
+  }
+}
+
+undoBtn.addEventListener("click", () => void performUndo());
+redoBtn.addEventListener("click", () => void performRedo());
+
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range"))
+  ) {
+    return;
+  }
+  const key = e.key.toLowerCase();
+  if (key === "z") {
+    if (!canUseHistoryNow()) return;
+    e.preventDefault();
+    if (e.shiftKey) void performRedo();
+    else void performUndo();
+  } else if (key === "y") {
+    if (!canUseHistoryNow()) return;
+    e.preventDefault();
+    void performRedo();
+  }
+});
+
+// ---------- Refine Cutout (Dual-pane Keep / Drop) ----------
 
 interface RefineStroke {
   radius: number;
@@ -2162,16 +2302,13 @@ interface RefineStroke {
 
 interface RefineCutoutResult {
   resultPath: string;
-  engine: string;
   elapsedMs: number;
 }
 
 let touchupActive = false;
 let touchupBusy = false; // true while the backend is re-evaluating
-let touchupHistory: string[] = []; // result files, oldest first; the last one is the current result
-let touchupRedo: string[] = []; // results that were undone, newest last, so Redo can bring them back
-let refineEngine: RefineEngine = "local";
 let refineStrokes: RefineStroke[] = [];
+let refineUndoneStrokes: RefineStroke[] = [];
 let activeRefineStroke: RefineStroke | null = null;
 // Offscreen buffer where strokes are painted 100% opaque in chronological order so newer opposing
 // strokes cleanly overwrite older ones without alpha muddying, then blitted onto both panes.
@@ -2183,42 +2320,15 @@ function setResultActionsEnabled(enabled: boolean) {
   exportBtn.disabled = !enabled;
   copyBtn.disabled = !enabled;
   exportOptionsBtn.disabled = !enabled;
-  presetMenuBtn.disabled = !enabled;
   touchupBtn.disabled = !enabled || !hasCutoutResult;
   flipHBtn.disabled = !canTransform;
   flipVBtn.disabled = !canTransform;
-  rotateBtn.disabled = !canTransform;
 
   // Step Remove Background down from primary blue once a cutout exists so Save PNG / Apply as Cutout leads the eye.
   const hasCutout = enabled && hasCutoutResult;
   removeBgBtn.classList.toggle("btn-primary", !hasCutout);
   removeBgBtn.classList.toggle("btn-secondary", hasCutout);
 
-  setTip(
-    touchupBtn,
-    touchupBtn.disabled
-      ? "Remove background first to refine cutout"
-      : "Paint Keep (left) or Drop (right) hints to fix cutout edges",
-  );
-  setTip(
-    eraseBtn,
-    hasCutout
-      ? "Erase unwanted objects while keeping your cutout"
-      : "Paint over unwanted objects to fill them in",
-  );
-  setTip(copyBtn, enabled ? "Copy Result image to clipboard" : "Remove background or erase first");
-  setTip(
-    flipHBtn,
-    canTransform
-      ? "Flip Result horizontally"
-      : (touchupActive || eraseActive ? "Close active tool to flip Result" : "Remove background or erase first"),
-  );
-  setTip(
-    flipVBtn,
-    canTransform
-      ? "Flip Result vertically"
-      : (touchupActive || eraseActive ? "Close active tool to flip Result" : "Remove background or erase first"),
-  );
   if (typeof updateExportUi === "function") updateExportUi();
   if (typeof syncPhotoCraftApplyButtons === "function") {
     syncPhotoCraftApplyButtons(enabled);
@@ -2227,7 +2337,6 @@ function setResultActionsEnabled(enabled: boolean) {
     closeExportModal();
     closeAllPresetDropups();
     if (touchupActive) endTouchup();
-    void invoke("clear_touchups").catch(() => {});
   }
 }
 
@@ -2247,26 +2356,19 @@ function showResultFile(path: string): Promise<void> {
   });
 }
 
-function setRefineEngineUi(engine: RefineEngine) {
-  refineEngine = engine;
-  for (const btn of refineEngineToggle.querySelectorAll<HTMLButtonElement>(".theme-option")) {
-    btn.classList.toggle("active", btn.dataset.refineEngine === engine);
-  }
-}
-
 function updateBrushCursorSize() {
   const diameter = Number(brushSize.value);
   brushCursor.style.width = `${diameter}px`;
   brushCursor.style.height = `${diameter}px`;
   brushSizeVal.textContent = `${diameter}px`;
+  updateSliderFill(brushSize);
 }
 
-function updateUndoButton() {
+function updateRefineButtons() {
   const hasHighlights = refineStrokes.length > 0 || !!activeRefineStroke;
-  touchupUndoBtn.disabled = touchupBusy || (touchupHistory.length <= 1 && !hasHighlights);
-  touchupRedoBtn.disabled = touchupBusy || hasHighlights || touchupRedo.length === 0;
   refineApplyBtn.disabled = touchupBusy || !hasHighlights;
   refineClearBtn.disabled = touchupBusy || !hasHighlights;
+  syncUndoRedoButtons();
 }
 
 function fitCanvasToImage(canvas: HTMLCanvasElement, img: HTMLImageElement) {
@@ -2348,21 +2450,23 @@ function redrawRefineOverlay() {
 
 function clearRefineHighlights() {
   refineStrokes = [];
+  refineUndoneStrokes = [];
   activeRefineStroke = null;
   redrawRefineOverlay();
-  updateUndoButton();
+  updateRefineButtons();
 }
 
 async function startTouchup() {
   if (!currentResultPath || !hasCutoutResult || isProcessing || touchupActive) return;
 
   touchupActive = true;
-  touchupHistory = [currentResultPath];
-  touchupRedo = [];
+  historyFloor = Math.max(0, historyIndex);
   refineStrokes = [];
+  refineUndoneStrokes = [];
   activeRefineStroke = null;
 
   closeExportModal();
+  closeAllPresetDropups();
   workspace.classList.add("refining");
   originalFrame.classList.add("paint-keep");
   resultFrame.classList.add("paint-drop");
@@ -2375,25 +2479,24 @@ async function startTouchup() {
   touchupBar.classList.remove("hidden");
   refineCanvas.classList.remove("hidden");
   refineDropCanvas.classList.remove("hidden");
-  vitmatteNotice.classList.add("hidden");
   touchupBtn.classList.add("active-tool");
   flipHBtn.disabled = true;
   flipVBtn.disabled = true;
-  rotateBtn.disabled = true;
 
   // Show the raw result (without export effects) while refining so edges match the real cutout.
   await showResultFile(currentResultPath);
   positionTouchupCanvas();
   updateBrushCursorSize();
-  updateUndoButton();
+  updateRefineButtons();
   setStatus("");
 }
 
 /** Leaves Refine Cutout mode right away and clears un-evaluated highlights. */
 function endTouchup() {
   touchupActive = false;
-  touchupRedo = [];
+  historyFloor = 0;
   refineStrokes = [];
+  refineUndoneStrokes = [];
   activeRefineStroke = null;
   workspace.classList.remove("refining");
   originalFrame.classList.remove("paint-keep");
@@ -2403,7 +2506,6 @@ function endTouchup() {
   resultModePill.classList.remove("mode-drop");
   resultModePill.classList.add("hidden");
   touchupBar.classList.add("hidden");
-  vitmatteNotice.classList.add("hidden");
   refineCanvas.classList.add("hidden");
   refineDropCanvas.classList.add("hidden");
   brushCursor.classList.add("hidden");
@@ -2412,15 +2514,15 @@ function endTouchup() {
   const canTransform = !!currentResultPath && !eraseActive;
   flipHBtn.disabled = !canTransform;
   flipVBtn.disabled = !canTransform;
-  rotateBtn.disabled = !canTransform;
   redrawRefineOverlay();
+  syncUndoRedoButtons();
 }
 
 /** Leaves Refine Cutout mode and restores the live effects preview. */
 async function finishTouchup() {
   if (!touchupActive) return;
   while (touchupBusy) await new Promise((r) => window.setTimeout(r, 50));
-  const changed = touchupHistory.length > 1;
+  const changed = historyIndex > historyFloor;
   endTouchup();
   if (changed) setStatus("Refinement applied.", "success");
   else setStatus("");
@@ -2430,63 +2532,42 @@ async function finishTouchup() {
 async function runRefineReevaluate() {
   if (touchupBusy || refineStrokes.length === 0 || !currentImagePath || !currentResultPath) return;
 
-  // If ViTMatte is selected, double-check that the optional model is installed.
-  if (refineEngine === "vitmatte") {
-    try {
-      const status = await invoke<BundledModelStatus[]>("bundled_models_status");
-      const refiner = status.find((s) => s.key === "refiner");
-      if (refiner && !refiner.installed) {
-        setRefineEngineUi("local");
-        vitmatteNotice.classList.remove("hidden");
-        showToast("ViTMatte requires an additional model download (~104 MB).", true);
-        return;
-      }
-    } catch (err) {
-      console.warn("bundled_models_status failed:", err);
-    }
-  }
-
   touchupBusy = true;
-  updateUndoButton();
+  updateRefineButtons();
   const strokes = refineStrokes;
-  const engineLabel = refineEngine === "vitmatte" ? "ViTMatte" : "Standard";
-  const refineSourcePath = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1].rgbPath : currentImagePath;
-  setStatus(`Re-evaluating with ${engineLabel}\u2026`);
+  const refineSourcePath = currentSourceRgbPath ?? currentImagePath;
+  setStatus("Re-evaluating\u2026");
   try {
     const res = await invoke<RefineCutoutResult>("refine_cutout", {
       imagePath: refineSourcePath,
       resultPath: currentResultPath,
       strokes,
-      engine: refineEngine,
       model: modelSelect.value || null,
     });
-    touchupHistory.push(res.resultPath);
-    touchupRedo = [];
     currentResultPath = res.resultPath;
-    if (eraseHistory.length > 0) {
-      eraseHistory[eraseHistory.length - 1].cutoutPath = res.resultPath;
-    }
     await showResultFile(res.resultPath);
     positionTouchupCanvas();
     clearRefineHighlights();
+    commitWorkspaceSnapshot("Refine Cutout");
     const secs = (res.elapsedMs / 1000).toFixed(1);
-    setStatus(`Re-evaluated with ${engineLabel} (${secs}s).`, "success");
+    setStatus(`Refined (${secs}s).`, "success");
   } catch (err) {
     console.error("refine_cutout failed:", err);
     showToast(readableError(err), true);
     setStatus("Re-evaluation failed.", "error");
   } finally {
     touchupBusy = false;
-    updateUndoButton();
+    updateRefineButtons();
   }
 }
 
 function endRefineStroke() {
   if (!activeRefineStroke) return;
   refineStrokes.push(activeRefineStroke);
+  refineUndoneStrokes = [];
   activeRefineStroke = null;
   redrawRefineOverlay();
-  updateUndoButton();
+  updateRefineButtons();
 }
 
 function attachRefineCanvasListeners(canvas: HTMLCanvasElement, imgEl: HTMLImageElement, defaultKeep: boolean) {
@@ -2510,10 +2591,11 @@ function attachRefineCanvasListeners(canvas: HTMLCanvasElement, imgEl: HTMLImage
     const radius = (diameter / 2 / zoom) * (imgW / Math.max(1, imgEl.offsetWidth));
 
     activeRefineStroke = { keep, radius, points: [[fx * imgW, fy * imgH]] };
+    refineUndoneStrokes = [];
     brushCursor.classList.toggle("cursor-keep", keep);
     brushCursor.classList.toggle("cursor-drop", !keep);
     redrawRefineOverlay();
-    updateUndoButton();
+    updateRefineButtons();
   });
 
   canvas.addEventListener("pointermove", (e) => {
@@ -2561,104 +2643,20 @@ function attachRefineCanvasListeners(canvas: HTMLCanvasElement, imgEl: HTMLImage
 attachRefineCanvasListeners(refineCanvas, originalImg, true);
 attachRefineCanvasListeners(refineDropCanvas, resultImg, false);
 
-refineEngineToggle.addEventListener("click", async (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-option");
-  if (!btn) return;
-  const wanted = btn.dataset.refineEngine as RefineEngine | undefined;
-  if (!wanted) return;
-  if (wanted === "local") {
-    setRefineEngineUi("local");
-    vitmatteNotice.classList.add("hidden");
-    return;
-  }
-  // Check whether the optional ViTMatte model is installed before switching.
-  try {
-    const status = await invoke<BundledModelStatus[]>("bundled_models_status");
-    const refiner = status.find((s) => s.key === "refiner");
-    if (!refiner || !refiner.installed) {
-      setRefineEngineUi("local");
-      vitmatteNotice.classList.remove("hidden");
-      showToast("ViTMatte (~104 MB) requires an additional model download.", true);
-      return;
-    }
-    vitmatteNotice.classList.add("hidden");
-    setRefineEngineUi("vitmatte");
-    showToast("ViTMatte active for Re-evaluate.");
-  } catch (err) {
-    console.warn("bundled_models_status check failed:", err);
-    setRefineEngineUi("local");
-    vitmatteNotice.classList.remove("hidden");
-  }
-});
-
-vitmatteDownloadBtn.addEventListener("click", () => {
-  vitmatteNotice.classList.add("hidden");
-  openSettingsAtModels();
-  if (!downloadingKey) {
-    void startModelDownload("refiner");
-  }
-});
-
-vitmatteDismissBtn.addEventListener("click", () => {
-  vitmatteNotice.classList.add("hidden");
-});
-
 refineClearBtn.addEventListener("click", clearRefineHighlights);
 refineApplyBtn.addEventListener("click", () => void runRefineReevaluate());
 
 brushSize.addEventListener("input", updateBrushCursorSize);
 
-async function undoTouchup() {
-  if (!touchupActive || touchupBusy) return;
-
-  // Un-evaluated AI highlights are undone one stroke at a time first.
-  if (refineStrokes.length > 0) {
-    refineStrokes.pop();
-    redrawRefineOverlay();
-    updateUndoButton();
-    return;
-  }
-
-  if (touchupHistory.length <= 1) return;
-  touchupRedo.push(touchupHistory.pop()!);
-  currentResultPath = touchupHistory[touchupHistory.length - 1];
-  await showResultFile(currentResultPath);
-  updateUndoButton();
-}
-
-async function redoTouchup() {
-  if (!touchupActive || touchupBusy || touchupRedo.length === 0) return;
-
-  const next = touchupRedo.pop()!;
-  touchupHistory.push(next);
-  currentResultPath = next;
-  await showResultFile(next);
-  updateUndoButton();
-}
-
-touchupUndoBtn.addEventListener("click", () => void undoTouchup());
-touchupRedoBtn.addEventListener("click", () => void redoTouchup());
-
-// Keyboard shortcuts while refining: [ and ] change brush size,
-// Enter runs Re-evaluate, Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes.
+// Keyboard shortcuts while refining: [ and ] change brush size, Enter runs Re-evaluate.
 window.addEventListener("keydown", (e) => {
-  if (!touchupActive) return;
+  if (!touchupActive || e.ctrlKey || e.metaKey || e.altKey) return;
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range"))) {
     return;
   }
 
-  const key = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && key === "z") {
-    e.preventDefault();
-    if (e.shiftKey) void redoTouchup();
-    else void undoTouchup();
-  } else if ((e.ctrlKey || e.metaKey) && key === "y") {
-    e.preventDefault();
-    void redoTouchup();
-  } else if (e.ctrlKey || e.metaKey || e.altKey) {
-    return;
-  } else if (e.key === "Enter") {
+  if (e.key === "Enter") {
     if (refineStrokes.length > 0 && !touchupBusy) {
       e.preventDefault();
       void runRefineReevaluate();
@@ -2709,12 +2707,12 @@ copyBtn.addEventListener("click", async () => {
     });
     const blob = new Blob([bytes], { type: "image/png" });
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-    setStatus("Copied to the clipboard.", "success");
-    showToast("Copied to the clipboard.");
+    setStatus("Copied.", "success");
+    showToast("Copied.");
   } catch (err) {
     console.error("copy failed:", err);
     showToast(readableError(err), true);
-    setStatus("Couldn't copy to the clipboard.", "error");
+    setStatus("Copy failed.", "error");
   } finally {
     copyBtn.disabled = !currentResultPath;
   }
@@ -2847,7 +2845,7 @@ window.addEventListener("keydown", (e) => {
     } else if (!welcomeOverlay.classList.contains("hidden")) {
       void dismissWelcomeModal(false);
     } else if (!settingsOverlay.classList.contains("hidden")) {
-      settingsOverlay.classList.add("hidden");
+      closeSettingsModal();
     } else if (!exportOverlay.classList.contains("hidden")) {
       cancelExportModal();
     } else if (touchupActive) {
@@ -2894,7 +2892,7 @@ themeToggle.addEventListener("click", (e) => {
   if (activeTheme) leaveCustomTheme();
 });
 
-type SettingsTab = "photocraft" | "models" | "export" | "performance" | "general";
+type SettingsTab = "general" | "photocraft" | "system" | "about";
 
 function setSettingsTab(tab: SettingsTab) {
   for (const btn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
@@ -2905,7 +2903,7 @@ function setSettingsTab(tab: SettingsTab) {
   for (const pane of settingsOverlay.querySelectorAll<HTMLElement>(".settings-tab-pane")) {
     pane.classList.toggle("active", pane.dataset.settingsPane === tab);
   }
-  if (tab === "export" && typeof updateExportUi === "function") {
+  if (tab === "general" && typeof updateExportUi === "function") {
     updateExportUi();
   }
 }
@@ -2913,10 +2911,16 @@ function setSettingsTab(tab: SettingsTab) {
 function openSettingsModal(tab?: SettingsTab) {
   if (tab) setSettingsTab(tab);
   settingsOverlay.classList.remove("hidden");
+  syncUndoRedoButtons();
   if (typeof updateExportUi === "function") updateExportUi();
   void refreshGpuStatus();
   void refreshMemoryStatus();
   void refreshModelDownloads(false);
+}
+
+function closeSettingsModal() {
+  settingsOverlay.classList.add("hidden");
+  syncUndoRedoButtons();
 }
 
 for (const tabBtn of settingsOverlay.querySelectorAll<HTMLButtonElement>(".settings-tab")) {
@@ -2931,13 +2935,12 @@ settingsBtn.addEventListener("click", () => {
 });
 
 settingsCloseBtn.addEventListener("click", () => {
-  settingsOverlay.classList.add("hidden");
+  closeSettingsModal();
 });
 
 settingsOverlay.addEventListener("click", (e) => {
-  // Close when clicking the dimmed backdrop, not the panel itself.
   if (e.target === settingsOverlay) {
-    settingsOverlay.classList.add("hidden");
+    closeSettingsModal();
   }
 });
 
@@ -3626,7 +3629,7 @@ const warnedHeavyModels = new Set<string>();
 function warnIfHeavyModel(key: string) {
   if (!memoryStatus?.lowMemory || !HEAVY_MODELS.includes(key) || warnedHeavyModels.has(key)) return;
   warnedHeavyModels.add(key);
-  showToast("Heads-up: this model uses a lot of memory. On a PC with little RAM, Balanced is the safer choice.");
+  showToast("Uses more RAM. Switch to Balanced if memory is tight.");
 }
 
 async function refreshMemoryStatus() {
@@ -3697,15 +3700,16 @@ let updateUrl: string | null = null;
 checkUpdatesBtn.addEventListener("click", async () => {
   checkUpdatesBtn.disabled = true;
   openUpdateBtn.classList.add("hidden");
-  updateStatus.textContent = "Checking GitHub...";
+  updateStatus.classList.remove("hidden");
+  updateStatus.textContent = "Checking…";
   try {
     const info = await invoke<UpdateInfo>("check_for_updates");
     if (info.updateAvailable) {
       updateUrl = info.url;
-      updateStatus.textContent = `Version ${info.latest} is available. You have ${info.current}.`;
+      updateStatus.textContent = `v${info.latest} available (current: v${info.current}).`;
       openUpdateBtn.classList.remove("hidden");
     } else {
-      updateStatus.textContent = `You're up to date (version ${info.current}).`;
+      updateStatus.textContent = `Up to date (v${info.current}).`;
     }
   } catch (err) {
     console.error("check_for_updates failed:", err);
@@ -3721,7 +3725,7 @@ openUpdateBtn.addEventListener("click", async () => {
     await openUrl(updateUrl);
   } catch (err) {
     console.error("openUrl failed:", err);
-    showToast("Couldn't open the link in your browser.", true);
+    showToast("Couldn't open link.", true);
   }
 });
 
@@ -3732,8 +3736,7 @@ const MODEL_NAMES: Record<string, string> = {
   balanced: "Balanced (IS-Net)",
   best: "Best (BiRefNet Lite)",
   "best-plus": "Best+ (BiRefNet Full)",
-  eraser: "Object eraser (LaMa)",
-  refiner: "Alpha Matting (ViTMatte)",
+  eraser: "Object Eraser (LaMa)",
 };
 const MODEL_STORAGE_KEY = "cutout-model";
 
@@ -3747,7 +3750,7 @@ let currentModelKey = "best";
 function syncRemoveBgModelTip() {
   const opt = modelSelect.options[modelSelect.selectedIndex];
   const label = opt?.textContent?.trim() || MODEL_NAMES[currentModelKey] || currentModelKey;
-  setTip(removeBgBtn, `Remove background using ${label} (change model in Settings › Models)`);
+  setTip(removeBgBtn, `Model: ${label}`);
 }
 
 function setModelSelectsLoading(loading: boolean) {
@@ -3778,14 +3781,10 @@ async function initModelPicker() {
   }
 
   const usable = models.filter((m) => m.available);
-  // If the backend call failed or nothing is found, fall back to the
-  // original single model so the app still works exactly as before.
   const options: ModelAvailability[] =
     usable.length > 0 ? usable : [{ key: "best", available: true, sizeMb: null, description: "" }];
 
   const stored = window.localStorage.getItem(MODEL_STORAGE_KEY);
-  // Low-memory mode starts on Balanced (when there is no earlier choice), the
-  // lighter model; otherwise Best, as before.
   const lowMem = memoryStatus?.lowMemory ?? false;
   const preferred =
     lowMem && options.some((m) => m.key === "balanced")
@@ -3803,12 +3802,9 @@ async function initModelPicker() {
     const opt = document.createElement("option");
     opt.value = m.key;
     opt.textContent = (m.name ?? MODEL_NAMES[m.key] ?? m.key) + (lowMem && HEAVY_MODELS.includes(m.key) ? " \u00b7 high memory" : "");
-    const sizeNote = m.sizeMb != null ? ` (${m.sizeMb} MB)` : "";
-    opt.title = `${m.description}${sizeNote}`;
     modelSelect.appendChild(opt);
   }
   modelSelect.value = selected;
-  setTip(modelSelect, options.find((m) => m.key === selected)?.description || "Active cutout model");
 
   modelOptions = options;
   syncRemoveBgModelTip();
@@ -3817,7 +3813,6 @@ async function initModelPicker() {
     modelSelect.addEventListener("change", () => {
       currentModelKey = modelSelect.value;
       warnIfHeavyModel(modelSelect.value);
-      setTip(modelSelect, modelOptions.find((m) => m.key === modelSelect.value)?.description || "Active cutout model");
       window.localStorage.setItem(MODEL_STORAGE_KEY, modelSelect.value);
       syncRemoveBgModelTip();
     });
@@ -3846,7 +3841,6 @@ interface ModelCatalogItem {
   fullLabel: string;
   sizeLabel: string;
   group: "cutout" | "addon";
-  nonCommercial?: boolean;
 }
 
 const MODEL_CATALOG: ModelCatalogItem[] = [
@@ -3855,7 +3849,6 @@ const MODEL_CATALOG: ModelCatalogItem[] = [
   { key: "best", shortTitle: "Best", sublabel: "BiRefNet Lite", fullLabel: "Best · BiRefNet Lite", sizeLabel: "~214 MB", group: "cutout" },
   { key: "best-plus", shortTitle: "Best+", sublabel: "BiRefNet Full", fullLabel: "Best+ · BiRefNet Full", sizeLabel: "~467 MB", group: "cutout" },
   { key: "eraser", shortTitle: "Object Eraser", sublabel: "LaMa inpainting", fullLabel: "Object Eraser · LaMa", sizeLabel: "~198 MB", group: "addon" },
-  { key: "refiner", shortTitle: "Alpha Matting", sublabel: "ViTMatte-Small", fullLabel: "Alpha Matting · ViTMatte", sizeLabel: "~104 MB", group: "addon", nonCommercial: true },
 ];
 
 interface HardwareRecommendation {
@@ -3961,14 +3954,6 @@ function renderModelDownloads() {
         nameWrap.appendChild(pill);
       }
 
-      if (item.nonCommercial) {
-        const pill = document.createElement("span");
-        pill.className = "model-pill noncommercial";
-        pill.textContent = "Non-commercial";
-        pill.title = "Trained on a non-commercial research dataset; optional download from Hugging Face";
-        nameWrap.appendChild(pill);
-      }
-
       const actions = document.createElement("div");
       actions.className = "model-dl-actions";
 
@@ -4066,18 +4051,13 @@ async function refreshModelDownloads(rebuildPicker = true) {
 async function startModelDownload(key: string) {
   if (downloadingKey) return;
   downloadingKey = key;
-  vitmatteDownloadBtn.disabled = true;
   downloadMessage = null;
   downloadProgress = { key, phase: "starting", downloaded: 0, total: 0 };
   renderModelDownloads();
   try {
     await invoke("download_model", { key });
     downloadMessage = null;
-    if (key === "refiner") {
-      setRefineEngineUi("vitmatte");
-      vitmatteNotice.classList.add("hidden");
-    }
-    showToast(`${MODEL_NAMES[key] ?? key} is ready to use.`);
+    showToast(`${MODEL_NAMES[key] ?? key} ready.`);
   } catch (err) {
     const message = readableError(err);
     downloadMessage =
@@ -4087,7 +4067,6 @@ async function startModelDownload(key: string) {
     if (message !== "Cancelled.") console.error("download_model failed:", err);
   } finally {
     downloadingKey = null;
-    vitmatteDownloadBtn.disabled = false;
     downloadProgress = null;
     await refreshModelDownloads();
   }
@@ -4099,9 +4078,9 @@ listen<ModelDownloadProgress>("model-download-progress", (event) => {
   renderModelDownloads();
 });
 
-/** Opens Settings directly on the Models tab (the "More models..." entry in the picker). */
+/** Opens Settings directly on the System tab (Models + Hardware). */
 function openSettingsAtModels() {
-  openSettingsModal("models");
+  openSettingsModal("system");
 }
 
 // ---------- File name pattern ----------
@@ -4116,10 +4095,9 @@ fileNameTemplate.addEventListener("blur", () => {
   fileNameTemplate.value = exportOptions.fileName;
 });
 
-// ---------- Object eraser ----------
-// Paint over unwanted objects on Original (left) and Cutout removes them via
-// LaMa, pushing the cleaned image straight into Result (right) while keeping
-// Original untouched for before/after Compare.
+// ---------- Object Eraser (LaMa) ----------
+// Paint over unwanted objects on Original (or Result when a cutout exists) and
+// fill them in locally via LaMa into Result.
 
 /** A stroke for the eraser: radius and points are in the photo's own pixels. */
 interface EraseStroke {
@@ -4131,16 +4109,11 @@ const eraseBtn = document.getElementById("eraseBtn") as HTMLButtonElement;
 const eraseBar = document.getElementById("eraseBar") as HTMLElement;
 const eraseBrushSize = document.getElementById("eraseBrushSize") as HTMLInputElement;
 const eraseBrushSizeVal = document.getElementById("eraseBrushSizeVal") as HTMLElement;
-const eraseUndoBtn = document.getElementById("eraseUndoBtn") as HTMLButtonElement;
+const eraseClearBtn = document.getElementById("eraseClearBtn") as HTMLButtonElement;
 const eraseApplyBtn = document.getElementById("eraseApplyBtn") as HTMLButtonElement;
 const eraseDoneBtn = document.getElementById("eraseDoneBtn") as HTMLButtonElement;
 const eraseCanvas = document.getElementById("eraseCanvas") as HTMLCanvasElement;
 const eraseResultCanvas = document.getElementById("eraseResultCanvas") as HTMLCanvasElement;
-
-interface EraseHistoryEntry {
-  rgbPath: string;
-  cutoutPath: string | null;
-}
 
 interface EraseBackendResult {
   rgbPath: string;
@@ -4150,8 +4123,8 @@ interface EraseBackendResult {
 
 let eraseActive = false;
 let eraseBusy = false; // true while the backend is erasing
-let eraseHistory: EraseHistoryEntry[] = [];
 let erasePending: EraseStroke[] = []; // painted, not yet erased (in image pixel coordinates)
+let eraseUndoneStrokes: EraseStroke[] = [];
 let eraseActiveStroke: EraseStroke | null = null;
 
 function updateEraseCursor() {
@@ -4159,13 +4132,23 @@ function updateEraseCursor() {
   brushCursor.style.width = `${diameter}px`;
   brushCursor.style.height = `${diameter}px`;
   eraseBrushSizeVal.textContent = `${diameter}px`;
+  updateSliderFill(eraseBrushSize);
 }
 
 function updateEraseButtons() {
-  const painting = erasePending.length > 0 || !!eraseActiveStroke;
+  const hasStrokes = erasePending.length > 0 || !!eraseActiveStroke;
   eraseApplyBtn.disabled = eraseBusy || erasePending.length === 0;
-  eraseUndoBtn.disabled = eraseBusy || (!painting && eraseHistory.length <= 1);
+  eraseClearBtn.disabled = eraseBusy || !hasStrokes;
   eraseDoneBtn.disabled = eraseBusy;
+  syncUndoRedoButtons();
+}
+
+function clearEraseStrokes() {
+  erasePending = [];
+  eraseUndoneStrokes = [];
+  eraseActiveStroke = null;
+  redrawEraseOverlay();
+  updateEraseButtons();
 }
 
 function drawEraseStrokesOn(canvas: HTMLCanvasElement, strokes: EraseStroke[]) {
@@ -4234,7 +4217,7 @@ async function startErase() {
     const status = await invoke<BundledModelStatus[]>("bundled_models_status");
     const eraser = status.find((s) => s.key === "eraser");
     if (eraser && !eraser.installed) {
-      showToast("The object eraser model isn't installed yet. Download it in Settings > Models.", true);
+      showToast("Install Object Eraser in Settings › System.", true);
       openSettingsAtModels();
       return;
     }
@@ -4243,15 +4226,13 @@ async function startErase() {
   }
 
   eraseActive = true;
-  if (eraseHistory.length === 0) {
-    eraseHistory = [{ rgbPath: currentImagePath, cutoutPath: hasCutoutResult ? currentResultPath : null }];
-  } else if (hasCutoutResult && currentResultPath) {
-    eraseHistory[eraseHistory.length - 1].cutoutPath = currentResultPath;
-  }
+  historyFloor = Math.max(0, historyIndex);
   erasePending = [];
+  eraseUndoneStrokes = [];
   eraseActiveStroke = null;
 
   closeExportModal();
+  closeAllPresetDropups();
   originalFrame.classList.add("paint-active");
   originalModePill.textContent = "Paint to Erase";
   originalModePill.classList.remove("hidden");
@@ -4260,7 +4241,6 @@ async function startErase() {
   eraseBtn.classList.add("active-tool");
   flipHBtn.disabled = true;
   flipVBtn.disabled = true;
-  rotateBtn.disabled = true;
 
   if (hasCutoutResult && currentResultPath) {
     // Show raw un-transformed cutout so paint coordinates on Result match 1:1 with RGB underneath.
@@ -4282,7 +4262,9 @@ async function startErase() {
 /** Leaves the eraser. Strokes that were not erased yet are dropped. */
 function endErase() {
   eraseActive = false;
+  historyFloor = 0;
   erasePending = [];
+  eraseUndoneStrokes = [];
   eraseActiveStroke = null;
   originalFrame.classList.remove("paint-active");
   resultFrame.classList.remove("paint-active");
@@ -4296,8 +4278,8 @@ function endErase() {
   const canTransform = !!currentResultPath && !touchupActive;
   flipHBtn.disabled = !canTransform;
   flipVBtn.disabled = !canTransform;
-  rotateBtn.disabled = !canTransform;
   redrawEraseOverlay();
+  syncUndoRedoButtons();
   if (currentResultPath && hasResultEffects()) {
     void refreshResultPreview();
   }
@@ -4309,8 +4291,7 @@ async function applyErase() {
   eraseBusy = true;
   updateEraseButtons();
   const strokes = erasePending;
-  const top = eraseHistory.length > 0 ? eraseHistory[eraseHistory.length - 1] : null;
-  const sourceRgb = top ? top.rgbPath : currentImagePath;
+  const sourceRgb = currentSourceRgbPath ?? currentImagePath;
   const activeCutout = hasCutoutResult ? currentResultPath : null;
   setStatus("Erasing\u2026");
   try {
@@ -4320,8 +4301,8 @@ async function applyErase() {
       cutoutPath: activeCutout,
       model: modelSelect.value || null,
     });
+    currentSourceRgbPath = res.rgbPath;
     if (res.cutoutPath) {
-      eraseHistory.push({ rgbPath: res.rgbPath, cutoutPath: res.cutoutPath });
       currentResultPath = res.cutoutPath;
       hasCutoutResult = true;
       await showResultFile(res.cutoutPath);
@@ -4333,85 +4314,28 @@ async function applyErase() {
       resultModePill.classList.remove("hidden");
       positionEraseCanvas();
       erasePending = [];
+      eraseUndoneStrokes = [];
       redrawEraseOverlay();
       setResultActionsEnabled(true);
+      commitWorkspaceSnapshot("Erase Object");
       setStatus(res.reCutEdges ? "Erased (edges updated)." : "Erased.", "success");
     } else {
-      eraseHistory.push({ rgbPath: res.rgbPath, cutoutPath: null });
       currentResultPath = res.rgbPath;
       hasCutoutResult = false;
       await showResultFile(res.rgbPath);
       resultImg.classList.remove("hidden");
       resultPlaceholder.classList.add("hidden");
       erasePending = [];
+      eraseUndoneStrokes = [];
       redrawEraseOverlay();
       setResultActionsEnabled(true);
+      commitWorkspaceSnapshot("Erase Object");
       setStatus("Erased.", "success");
     }
   } catch (err) {
     console.error("erase_objects failed:", err);
     showToast(readableError(err), true);
     setStatus("Erasing failed.", "error");
-  } finally {
-    eraseBusy = false;
-    updateEraseButtons();
-  }
-}
-
-async function undoErase() {
-  if (!eraseActive || eraseBusy) return;
-
-  // Strokes that are not erased yet are simply dropped.
-  if (erasePending.length > 0) {
-    erasePending = [];
-    redrawEraseOverlay();
-    updateEraseButtons();
-    return;
-  }
-  if (eraseHistory.length <= 1) return;
-
-  eraseBusy = true;
-  updateEraseButtons();
-  try {
-    eraseHistory.pop();
-    const prev = eraseHistory[eraseHistory.length - 1];
-    if (prev.cutoutPath) {
-      currentResultPath = prev.cutoutPath;
-      hasCutoutResult = true;
-      await showResultFile(prev.cutoutPath);
-      resultImg.classList.remove("hidden");
-      resultPlaceholder.classList.add("hidden");
-      eraseResultCanvas.classList.remove("hidden");
-      resultFrame.classList.add("paint-active");
-      resultModePill.textContent = "Paint to Erase";
-      resultModePill.classList.remove("hidden");
-      positionEraseCanvas();
-      setResultActionsEnabled(true);
-    } else if (eraseHistory.length > 1) {
-      currentResultPath = prev.rgbPath;
-      hasCutoutResult = false;
-      await showResultFile(prev.rgbPath);
-      resultImg.classList.remove("hidden");
-      resultPlaceholder.classList.add("hidden");
-      eraseResultCanvas.classList.add("hidden");
-      resultFrame.classList.remove("paint-active");
-      resultModePill.classList.add("hidden");
-      setResultActionsEnabled(true);
-    } else {
-      currentResultPath = null;
-      hasCutoutResult = false;
-      resultImg.src = "";
-      resultImg.classList.add("hidden");
-      resultPlaceholder.classList.remove("hidden");
-      eraseResultCanvas.classList.add("hidden");
-      resultFrame.classList.remove("paint-active");
-      resultModePill.classList.add("hidden");
-      setResultActionsEnabled(false);
-    }
-    setStatus("Erase undone.");
-  } catch (err) {
-    console.error("undo erase failed:", err);
-    showToast(readableError(err), true);
   } finally {
     eraseBusy = false;
     updateEraseButtons();
@@ -4430,6 +4354,7 @@ function attachEraseCanvasHandlers(canvas: HTMLCanvasElement, refImg: HTMLImageE
     const radius = (diameter / 2 / zoom) * (currentImageWidth / Math.max(1, refImg.offsetWidth));
 
     eraseActiveStroke = { radius, points: [[fx * currentImageWidth, fy * currentImageHeight]] };
+    eraseUndoneStrokes = [];
     redrawEraseOverlay();
     updateEraseButtons();
   });
@@ -4459,6 +4384,7 @@ function attachEraseCanvasHandlers(canvas: HTMLCanvasElement, refImg: HTMLImageE
   const endStroke = () => {
     if (!eraseActiveStroke) return;
     erasePending.push(eraseActiveStroke);
+    eraseUndoneStrokes = [];
     eraseActiveStroke = null;
     redrawEraseOverlay();
     updateEraseButtons();
@@ -4473,10 +4399,9 @@ attachEraseCanvasHandlers(eraseCanvas, originalImg);
 attachEraseCanvasHandlers(eraseResultCanvas, resultImg);
 
 eraseBrushSize.addEventListener("input", updateEraseCursor);
-eraseUndoBtn.addEventListener("click", () => void undoErase());
+eraseClearBtn.addEventListener("click", clearEraseStrokes);
 eraseApplyBtn.addEventListener("click", () => void applyErase());
 eraseDoneBtn.addEventListener("click", () => {
-  // Closing discards un-applied strokes (matches Refine Cutout X and Esc).
   endErase();
   setStatus("");
 });
@@ -4486,19 +4411,14 @@ eraseBtn.addEventListener("click", () => {
   else void startErase();
 });
 
-// Keyboard shortcuts while erasing: [ and ] change brush size, Enter applies, Ctrl+Z undoes.
+// Keyboard shortcuts while erasing: [ and ] change brush size, Enter applies.
 window.addEventListener("keydown", (e) => {
-  if (!eraseActive) return;
+  if (!eraseActive || e.ctrlKey || e.metaKey || e.altKey) return;
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range"))) {
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-    e.preventDefault();
-    void undoErase();
-  } else if (e.ctrlKey || e.metaKey || e.altKey) {
-    return;
-  } else if (e.key === "Enter") {
+  if (e.key === "Enter") {
     if (erasePending.length > 0 && !eraseBusy) {
       e.preventDefault();
       void applyErase();
@@ -4815,7 +4735,6 @@ const welcomePcActionBtn = document.getElementById("welcomePcActionBtn") as HTML
 const welcomePcStatus = document.getElementById("welcomePcStatus") as HTMLElement;
 const welcomeTrayToggle = document.getElementById("welcomeTrayToggle") as HTMLElement;
 const welcomeThemeToggle = document.getElementById("welcomeThemeToggle") as HTMLElement;
-const reopenWelcomeBtn = document.getElementById("reopenWelcomeBtn") as HTMLButtonElement;
 
 let pcStatus: PhotoCraftStatus = {
   state: "offline",
@@ -4883,24 +4802,8 @@ function syncPhotoCraftApplyButtons(hasResult: boolean) {
   pcApplyCutoutBtn.classList.toggle("hidden", !show);
   const canApply = hasResult && pcStatus.state === "connected" && !pcBusy;
   pcApplyMaskBtn.disabled = !canApply || !hasCutoutResult;
-  setTip(
-    pcApplyMaskBtn,
-    !hasResult
-      ? "Remove background first to apply a layer mask"
-      : !hasCutoutResult
-        ? "Remove background first to apply a layer mask"
-        : "Apply cutout alpha as a non-destructive Layer Mask in PhotoCraft",
-  );
   pcApplyCutoutBtn.disabled = !canApply;
   pcApplyCutoutBtn.textContent = hasCutoutResult ? "Apply as Cutout" : "Apply as Layer";
-  setTip(
-    pcApplyCutoutBtn,
-    !hasResult
-      ? "Remove background or erase first"
-      : hasCutoutResult
-        ? "Create a new transparent Cutout Layer above the active layer in PhotoCraft"
-        : "Create a new layer with this result above the active layer in PhotoCraft",
-  );
 }
 
 function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, connected: boolean, hasExe: boolean) {
@@ -4915,9 +4818,9 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
     pcInstallPluginsBtn.classList.remove("btn-attention", "btn-secondary", "btn-primary");
     pcInstallPluginsBtn.classList.add("btn-ghost");
     const loc = p.installedFolder
-      ? `Found in ${p.installedFolder}${p.liveRegistered ? " and registered live in PhotoCraft" : ""}.`
-      : "Registered live in PhotoCraft under Filter \u203a Plug-ins.";
-    pcPluginInstallHint.textContent = `All ${p.totalCount} menu plug-ins are up to date. ${loc}`;
+      ? `${p.installedFolder}${p.liveRegistered ? " (live)" : ""}`
+      : "Filter \u203a Plug-ins";
+    pcPluginInstallHint.textContent = `${p.totalCount} plug-ins up to date (${loc}).`;
     pcMissingList.classList.add("hidden");
   } else if (p.state === "update_available") {
     pcPluginBadge.textContent = missing.length > 0 ? `${missing.length} missing` : "Update available";
@@ -4926,10 +4829,10 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
     pcInstallPluginsBtn.classList.add("btn-attention");
     const detail =
       p.outdatedCount > 0
-        ? `${p.outdatedCount} of ${p.totalCount} plug-ins differ from this build`
-        : `${p.installedCount} of ${p.totalCount} plug-ins installed`;
+        ? `${p.outdatedCount} of ${p.totalCount} outdated`
+        : `${p.installedCount} of ${p.totalCount} installed`;
     const loc = p.installedFolder ? ` in ${p.installedFolder}` : "";
-    pcPluginInstallHint.textContent = `Update available (${detail}${loc}). Click to refresh PhotoCraft with this build's .wasm plug-ins.`;
+    pcPluginInstallHint.textContent = `Update available (${detail}${loc}).`;
     if (missing.length > 0) {
       pcMissingList.textContent = `Missing: ${missing.join(", ")}`;
       pcMissingList.classList.remove("hidden");
@@ -4943,7 +4846,7 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
     pcInstallPluginsBtn.classList.toggle("btn-attention", connected || hasExe);
     pcInstallPluginsBtn.classList.toggle("btn-ghost", !(connected || hasExe));
     pcPluginInstallHint.textContent =
-      "Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter \u203a Plug-ins.";
+      "Mask, Cutout Layer, and Open in Editor (Filter \u203a Plug-ins).";
     if (missing.length > 0) {
       pcMissingList.textContent = `Missing: ${missing.join(", ")}`;
       pcMissingList.classList.remove("hidden");
@@ -4960,12 +4863,6 @@ function renderPhotoCraftPluginStatus(plugins: PluginInstallStatus | undefined, 
   pcDropInstallPluginsBtn.disabled = pcBusy;
   const hasInstalledPlugins = p.installedCount > 0 || !!p.installedFolder || p.liveRegistered;
   pcUninstallPluginsBtn.disabled = pcBusy || !hasInstalledPlugins;
-  setTip(
-    pcUninstallPluginsBtn,
-    hasInstalledPlugins
-      ? "Remove our 3 menu plug-in .wasm files and unregister them from PhotoCraft"
-      : "No menu plug-ins are currently installed",
-  );
 
   renderWelcomePhotoCraft();
 }
@@ -5002,18 +4899,18 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
     pcSettingsStatus.textContent = `Connected on 127.0.0.1:${status.port} (${status.source ?? "control"}) \u00b7 ${docSummary}`;
     pcDropLabel.textContent = status.documentName
       ? `PhotoCraft connected \u00b7 ${docSummary}${modelTag ? ` \u00b7 Model: ${modelTag}` : ""}`
-      : "PhotoCraft connected \u2014 open an image in PhotoCraft to pull or cut out";
+      : "PhotoCraft connected. Open an image in PhotoCraft to pull or cut out.";
   } else if (status.state === "auth_required") {
     pcStatusPillText.textContent = "PhotoCraft: Token needed";
     pcSettingsStatus.textContent = `PhotoCraft is listening on port ${status.port}, but the control token didn't match. Launch PhotoCraft from PhotoCraft Cutout or enable AI agents in PhotoCraft preferences.`;
-    pcDropLabel.textContent = "PhotoCraft found \u2014 launch via PhotoCraft Cutout to pair automatically";
+    pcDropLabel.textContent = "PhotoCraft found. Launch via PhotoCraft Cutout to pair.";
   } else {
     pcStatusPillText.textContent = pluginsMissing ? "PhotoCraft: Plug-ins missing" : "PhotoCraft: Offline";
     pcSettingsStatus.textContent =
       "PhotoCraft is not connected. Select photocraft.exe and click Launch PhotoCraft, or enable AI Integrations in PhotoCraft.";
     pcDropLabel.textContent = hasExe
       ? "PhotoCraft companion"
-      : "PhotoCraft companion \u2014 select photocraft.exe to get started";
+      : "PhotoCraft companion. Select photocraft.exe to get started.";
   }
 
   pcDropChooseBtn.classList.toggle("hidden", connected || hasExe);
@@ -5033,7 +4930,7 @@ function renderPhotoCraftStatus(status: PhotoCraftStatus) {
     pcExePathLabel.textContent = pcConfig.exePath;
     pcExePathLabel.title = pcConfig.exePath;
   } else {
-    pcExePathLabel.textContent = "Not found automatically \u2014 click Choose photocraft.exe\u2026";
+    pcExePathLabel.textContent = "Not found. Click Choose photocraft.exe\u2026";
     pcExePathLabel.title = "";
   }
 
@@ -5082,7 +4979,7 @@ async function savePhotoCraftConfigPatch(patch: Partial<PhotoCraftConfig>) {
 async function launchPhotoCraftFlow() {
   try {
     await invoke<string>("photocraft_launch", { exeOverride: null });
-    showToast("Launching PhotoCraft with control bridge enabled\u2026");
+    showToast("Launching PhotoCraft\u2026");
   } catch (err) {
     const msg = readableError(err);
     showToast(msg, true);
@@ -5107,7 +5004,7 @@ async function installPhotoCraftPlugins(targetDir: string | null = null) {
     pcPluginInstallHint.textContent = `${verb} ${report.files.join(", ")} in ${report.folder}. ${liveMsg}`;
     showToast(
       report.liveInstalled
-        ? `${verb} PhotoCraft menu plug-ins live!`
+        ? `${verb} PhotoCraft menu plug-ins.`
         : `${verb} ${report.files.length} plug-ins in ${report.folder}`,
     );
   } catch (err) {
@@ -5196,7 +5093,7 @@ async function applyCurrentResultToPhotoCraft(mode: "mask" | "cutout") {
     });
     const label = res.mode === "mask" ? "Applied Layer Mask" : "Created Cutout Layer";
     setStatus(`${label} on "${res.layerName}" in ${res.documentName}.`, "success");
-    showToast(`${label} in PhotoCraft!`);
+    showToast(`${label} in PhotoCraft.`);
   } catch (err) {
     showToast(readableError(err), true);
     setStatus("Couldn't send result to PhotoCraft.", "error");
@@ -5358,6 +5255,7 @@ function renderWelcomePhotoCraft() {
     welcomePcBadge.classList.add("installed");
     welcomePcBadge.textContent = connected ? "Connected \u00b7 Plug-ins ready" : "Plug-ins installed";
     welcomePcActionBtn.classList.add("hidden");
+    welcomePcStatus.classList.remove("hidden");
     welcomePcStatus.textContent = pcStatus.exePath
       ? `Detected ${fileNameOf(pcStatus.exePath)}. All ${p.totalCount} menu plug-ins are installed.`
       : `All ${p.totalCount} PhotoCraft menu plug-ins are installed.`;
@@ -5370,6 +5268,7 @@ function renderWelcomePhotoCraft() {
     welcomePcActionBtn.textContent = p.state === "update_available" && missing.length === 0 ? "Update Plug-ins" : "Install Plug-ins";
     welcomePcActionBtn.disabled = pcBusy;
     const exeLabel = pcStatus.exePath || pcConfig.exePath ? fileNameOf((pcStatus.exePath || pcConfig.exePath)!) : "PhotoCraft";
+    welcomePcStatus.classList.remove("hidden");
     welcomePcStatus.textContent =
       missing.length > 0
         ? `Found ${exeLabel}. Missing: ${missing.join(", ")}.`
@@ -5378,7 +5277,8 @@ function renderWelcomePhotoCraft() {
     welcomePcBadge.classList.add("not_installed");
     welcomePcBadge.textContent = "Not detected";
     welcomePcActionBtn.classList.add("hidden");
-    welcomePcStatus.textContent = "Skip this if you plan to use PhotoCraft Cutout as a standalone app.";
+    welcomePcStatus.classList.add("hidden");
+    welcomePcStatus.textContent = "";
   }
 }
 
@@ -5449,10 +5349,6 @@ welcomeThemeToggle.addEventListener("click", (e) => {
   if (activeTheme) leaveCustomTheme();
   syncWelcomeThemeButtons();
 });
-reopenWelcomeBtn.addEventListener("click", () => {
-  settingsOverlay.classList.add("hidden");
-  openWelcomeModal(true);
-});
 
 pcStatusPill.addEventListener("click", () => {
   openSettingsModal("photocraft");
@@ -5462,7 +5358,7 @@ pcUnlinkBtn.addEventListener("click", () => {
   clearPhotoCraftLayerContext();
   syncPhotoCraftEditContext();
   syncPhotoCraftApplyButtons(!!currentResultPath);
-  showToast("Unlinked from PhotoCraft \u2014 editing as standalone image.");
+  showToast("Unlinked from PhotoCraft.");
 });
 
 pcLaunchBtn.addEventListener("click", () => void launchPhotoCraftFlow());
@@ -5560,12 +5456,13 @@ void listen<{ action: "mask" | "cutout" | "editor" }>("photocraft-menu-trigger",
 applyTheme(loadStoredTheme());
 resetWorkspace();
 updateExportUi();
+syncAllSliderFills();
 initCustomThemes();
 
-// Show the app version in Settings. If it can't be read, the line stays hidden.
+// Show the app version in Settings › About. If it can't be read, the pill stays hidden.
 getVersion()
   .then((version) => {
-    appVersion.textContent = `PhotoCraft Cutout v${version}`;
+    appVersion.textContent = `v${version}`;
     appVersion.classList.remove("hidden");
   })
   .catch((err) => console.warn("couldn't read app version:", err));

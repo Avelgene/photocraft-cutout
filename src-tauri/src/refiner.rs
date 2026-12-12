@@ -1,20 +1,12 @@
 //! Guided cutout refinement ("Refine Cutout"): lets the user highlight missed
-//! foreground areas (Keep) or leftover background areas (Drop) directly on the
-//! Original image and click "Re-evaluate" to recover clean edges.
+//! foreground areas (Keep) or leftover background areas (Drop) and click
+//! "Re-evaluate" to recover clean edges.
 //!
-//! Two engines are supported behind the exact same highlight workflow:
-//! 1. **Local (Active Model)** — default, zero extra downloads, model-agnostic.
-//!    Crops a generous context window around the highlights, re-runs whichever
-//!    Cutout model is currently active (BiRefNet Full/Lite, IS-Net, U²-Net, or
-//!    any custom `.onnx`) at full local resolution, combines the zoomed AI mask
-//!    with local RGB color affinity from the highlight seeds, and snaps edges
-//!    to the original image with a fast O(N) Guided Filter.
-//! 2. **ViTMatte (AI Matte)** — optional downloadable trimap matting model
-//!    (`vitmatte_small.onnx`, ~104 MB). Builds a 3-value trimap from the
-//!    existing cutout plus the user's Keep/Drop strokes and runs ViTMatte-Small
-//!    for studio-grade alpha matting on hair, limbs, and low-contrast edges.
-
-use std::path::Path;
+//! Crops a generous context window around the highlights, re-runs whichever
+//! cutout model is currently active (BiRefNet Full/Lite, IS-Net, U²-Net, or
+//! any custom `.onnx`) at full local resolution, combines the zoomed AI mask
+//! with local RGB color affinity from the highlight seeds, and snaps edges
+//! to the original image with a fast O(N) Guided Filter.
 
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
@@ -22,12 +14,6 @@ use serde::Deserialize;
 
 use crate::inference::{self, ModelSpec};
 use crate::{image_ops, AppError};
-
-/// File name of the optional ViTMatte-Small ONNX matting model.
-pub const REFINER_FILE: &str = "vitmatte_small.onnx";
-
-/// Maximum crop side fed into ViTMatte (multiple of 32) so CPU runs stay snappy.
-const VITMATTE_MAX_SIDE: u32 = 768;
 
 /// One highlight stroke painted on the Original image, in image pixel coordinates.
 #[derive(Debug, Clone, Deserialize)]
@@ -357,51 +343,7 @@ fn build_influence_field(mask: &[u8], w: usize, h: usize, feather_radius: usize)
         .collect()
 }
 
-/// Builds a 3-value ViTMatte trimap (`0.0` = definite BG, `0.5` = unknown,
-/// `1.0` = definite FG) inside a crop from the existing cutout alpha plus the
-/// user's Keep and Drop strokes.
-pub fn build_trimap_for_crop(
-    existing_alpha: &[f32],
-    keep_core: &[u8],
-    keep_halo: &[u8],
-    drop_core: &[u8],
-    drop_halo: &[u8],
-    w: usize,
-    h: usize,
-) -> Vec<f32> {
-    let n = w * h;
-    // Slight blur on existing alpha lets us find the existing uncertain edge band.
-    let edge_band_r = ((w.max(h) as f32 * 0.015).round() as usize).clamp(3, 14);
-    let smooth_existing = box_mean(existing_alpha, w, h, edge_band_r);
-
-    let mut trimap = vec![0.5f32; n];
-    for i in 0..n {
-        // Base trimap from existing cutout
-        trimap[i] = if smooth_existing[i] >= 0.94 && existing_alpha[i] >= 0.92 {
-            1.0
-        } else if smooth_existing[i] <= 0.06 && existing_alpha[i] <= 0.08 {
-            0.0
-        } else {
-            0.5
-        };
-
-        // Any halo around user's Keep or Drop highlights becomes Unknown (0.5)
-        // so ViTMatte freely solves the exact contours around the highlighted object.
-        if keep_halo[i] > 0 || drop_halo[i] > 0 {
-            trimap[i] = 0.5;
-        }
-        // Inner core of user's Keep stroke = definite FG (1.0); Drop core = definite BG (0.0).
-        if keep_core[i] > 0 {
-            trimap[i] = 1.0;
-        }
-        if drop_core[i] > 0 {
-            trimap[i] = 0.0;
-        }
-    }
-    trimap
-}
-
-/// Option 1: Model-agnostic local re-evaluation using the user's currently active
+/// Model-agnostic local re-evaluation using the user's currently active
 /// background-removal model on a high-res context crop + color-guided edge snapping.
 pub fn refine_local(
     spec: &ModelSpec,
@@ -568,160 +510,6 @@ pub fn refine_local(
 
     merge_refined_crop(cutout, (cx, cy, cw, ch), &shaped, &keep_inf, &drop_inf);
     Ok(())
-}
-
-/// Option 2: Prompt-aware trimap alpha matting via optional `vitmatte_small.onnx`.
-pub fn refine_vitmatte(
-    model_path: &Path,
-    original: &DynamicImage,
-    cutout: &mut RgbaImage,
-    strokes: &[RefineStroke],
-) -> Result<(), AppError> {
-    let (width, height) = cutout.dimensions();
-    let bounds = strokes_bounds(width, height, strokes).ok_or_else(|| {
-        AppError::Io("Highlight an area on Original or Result before re-evaluating.".into())
-    })?;
-    let (cx, cy, cw, ch) = plan_refine_crop(width, height, bounds);
-    let (cwu, chu) = (cw as usize, ch as usize);
-
-    let local_strokes: Vec<RefineStroke> = strokes
-        .iter()
-        .map(|s| RefineStroke {
-            radius: s.radius,
-            keep: s.keep,
-            points: s
-                .points
-                .iter()
-                .map(|p| [p[0] - cx as f32, p[1] - cy as f32])
-                .collect(),
-        })
-        .collect();
-
-    let max_radius = local_strokes
-        .iter()
-        .map(|s| s.radius)
-        .fold(8.0f32, f32::max);
-    let halo_pad = (max_radius * 0.75).clamp(10.0, 40.0);
-
-    // Inner core of strokes = definite FG/BG; generous halo = Unknown (0.5) for ViTMatte.
-    let (keep_core, drop_core) = rasterize_stroke_masks(cw, ch, &local_strokes, 0.55, 0.0);
-    let (mut keep_halo, mut drop_halo) =
-        rasterize_stroke_masks(cw, ch, &local_strokes, 1.55, halo_pad);
-    enforce_core_over_halo(&keep_core, &drop_core, &mut keep_halo, &mut drop_halo);
-
-    let mut existing = vec![0.0f32; cwu * chu];
-    for y in 0..ch {
-        let row = y as usize * cwu;
-        for x in 0..cw {
-            existing[row + x as usize] = cutout.get_pixel(cx + x, cy + y)[3] as f32 / 255.0;
-        }
-    }
-
-    let trimap_full = build_trimap_for_crop(
-        &existing, &keep_core, &keep_halo, &drop_core, &drop_halo, cwu, chu,
-    );
-
-    let orig_rgb = original.to_rgb8();
-    let crop_rgb = imageops::crop_imm(&orig_rgb, cx, cy, cw, ch).to_image();
-
-    // Scale crop down to <= VITMATTE_MAX_SIDE if larger, then pad to multiple of 32.
-    let scale = if cw.max(ch) > VITMATTE_MAX_SIDE {
-        VITMATTE_MAX_SIDE as f32 / cw.max(ch) as f32
-    } else {
-        1.0
-    };
-    let run_w = ((cw as f32 * scale).round() as u32).max(32);
-    let run_h = ((ch as f32 * scale).round() as u32).max(32);
-    let pad_w = ((run_w + 31) / 32) * 32;
-    let pad_h = ((run_h + 31) / 32) * 32;
-
-    let rgb_run = if run_w == cw && run_h == ch {
-        crop_rgb
-    } else {
-        imageops::resize(&crop_rgb, run_w, run_h, FilterType::CatmullRom)
-    };
-
-    // Resize trimap preserving crisp 0.0 / 0.5 / 1.0 classes.
-    let mut trimap_run = vec![0.5f32; (run_w * run_h) as usize];
-    for y in 0..run_h {
-        let sy = ((y as f32 + 0.5) * (ch as f32 / run_h as f32) - 0.5)
-            .clamp(0.0, (ch - 1) as f32) as usize;
-        for x in 0..run_w {
-            let sx = ((x as f32 + 0.5) * (cw as f32 / run_w as f32) - 0.5)
-                .clamp(0.0, (cw - 1) as f32) as usize;
-            trimap_run[(y * run_w + x) as usize] = trimap_full[sy * cwu + sx];
-        }
-    }
-
-    // Build [1, 4, pad_h, pad_w]: RGB normalized with mean=0.5, std=0.5; channel 3 = trimap.
-    let plane = (pad_w * pad_h) as usize;
-    let mut input = vec![0.0f32; 4 * plane];
-    for y in 0..run_h {
-        for x in 0..run_w {
-            let px = rgb_run.get_pixel(x, y);
-            let dst_idx = (y * pad_w + x) as usize;
-            input[dst_idx] = (px[0] as f32 / 255.0 - 0.5) / 0.5;
-            input[plane + dst_idx] = (px[1] as f32 / 255.0 - 0.5) / 0.5;
-            input[2 * plane + dst_idx] = (px[2] as f32 / 255.0 - 0.5) / 0.5;
-            input[3 * plane + dst_idx] = trimap_run[(y * run_w + x) as usize];
-        }
-    }
-
-    let raw_alphas = inference::run_vitmatte(model_path, input, pad_h as usize, pad_w as usize)?;
-    if raw_alphas.len() < plane {
-        return Err(AppError::InferenceFailed(
-            "ViTMatte returned a smaller output than expected.".into(),
-        ));
-    }
-
-    // Unpad and bilinearly upscale back to (cw, ch).
-    let mut unpadded = vec![0.0f32; (run_w * run_h) as usize];
-    for y in 0..run_h {
-        for x in 0..run_w {
-            unpadded[(y * run_w + x) as usize] =
-                raw_alphas[(y * pad_w + x) as usize].clamp(0.0, 1.0);
-        }
-    }
-
-    let alpha_crop = resize_rect_mask(&unpadded, run_w, run_h, cw, ch);
-
-    let feather_r = ((max_radius * 0.45).round() as usize).clamp(4, 24);
-    let keep_inf = build_influence_field(&keep_halo, cwu, chu, feather_r);
-    let drop_inf = build_influence_field(&drop_halo, cwu, chu, feather_r);
-
-    merge_refined_crop(cutout, (cx, cy, cw, ch), &alpha_crop, &keep_inf, &drop_inf);
-    Ok(())
-}
-
-/// Bilinear resize for a rectangular `src_w x src_h` float mask to `dst_w x dst_h`.
-fn resize_rect_mask(src: &[f32], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<f32> {
-    if src_w == dst_w && src_h == dst_h {
-        return src.to_vec();
-    }
-    let mut out = vec![0.0f32; (dst_w * dst_h) as usize];
-    let sx = src_w as f32 / dst_w as f32;
-    let sy = src_h as f32 / dst_h as f32;
-    for y in 0..dst_h {
-        let fy = ((y as f32 + 0.5) * sy - 0.5).clamp(0.0, (src_h - 1) as f32);
-        let y0 = fy.floor() as u32;
-        let y1 = (y0 + 1).min(src_h - 1);
-        let wy = fy - y0 as f32;
-        for x in 0..dst_w {
-            let fx = ((x as f32 + 0.5) * sx - 0.5).clamp(0.0, (src_w - 1) as f32);
-            let x0 = fx.floor() as u32;
-            let x1 = (x0 + 1).min(src_w - 1);
-            let wx = fx - x0 as f32;
-
-            let v00 = src[(y0 * src_w + x0) as usize];
-            let v10 = src[(y0 * src_w + x1) as usize];
-            let v01 = src[(y1 * src_w + x0) as usize];
-            let v11 = src[(y1 * src_w + x1) as usize];
-            let top = v00 + (v10 - v00) * wx;
-            let bot = v01 + (v11 - v01) * wx;
-            out[(y * dst_w + x) as usize] = top + (bot - top) * wy;
-        }
-    }
-    out
 }
 
 /// Copies RGB pixels from `erased_rgb` into `cutout` while keeping `cutout`'s
@@ -942,24 +730,6 @@ mod tests {
             inside_arm > 0.78 && outside_bg < 0.25 && (inside_arm - outside_bg) > 0.55,
             "expected sharp snap across x=32, got inside={inside_arm}, outside={outside_bg}"
         );
-    }
-
-    #[test]
-    fn build_trimap_marks_keep_drop_cores_and_unknown_halo() {
-        let (w, h) = (32, 32);
-        let existing = vec![0.0f32; w * h];
-        let mut keep_core = vec![0u8; w * h];
-        let mut keep_halo = vec![0u8; w * h];
-        let drop_core = vec![0u8; w * h];
-        let drop_halo = vec![0u8; w * h];
-
-        stamp_circle(&mut keep_core, w as u32, h as u32, 16.0, 16.0, 3.0, 255);
-        stamp_circle(&mut keep_halo, w as u32, h as u32, 16.0, 16.0, 8.0, 255);
-
-        let trimap = build_trimap_for_crop(&existing, &keep_core, &keep_halo, &drop_core, &drop_halo, w, h);
-        assert_eq!(trimap[16 * w + 16], 1.0); // Keep core -> definite FG
-        assert_eq!(trimap[16 * w + 22], 0.5); // Keep halo -> unknown
-        assert_eq!(trimap[0], 0.0); // Far untouched BG -> definite BG
     }
 
     #[test]

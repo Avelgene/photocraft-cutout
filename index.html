@@ -19,7 +19,7 @@
       <div class="app-topbar-left">
         <!-- Single-image workspace toolbar -->
         <div id="workspaceToolbar" class="workspace-toolbar hidden">
-          <button id="imageBackBtn" class="btn btn-cancel btn-small btn-clear-workspace" aria-label="Clear workspace" data-tip="Close image and return to start">
+          <button id="imageBackBtn" class="btn btn-cancel btn-small btn-clear-workspace" aria-label="Clear workspace">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
@@ -29,7 +29,7 @@
             <div id="pcEditContext" class="pc-edit-context hidden">
               <span class="pc-edit-badge"><span class="pc-edit-dot"></span>PhotoCraft</span>
               <span id="pcEditTitle" class="pc-edit-title"></span>
-              <button id="pcUnlinkBtn" class="pc-unlink-btn" data-tip="Detach from PhotoCraft and edit as a local image">Unlink</button>
+              <button id="pcUnlinkBtn" class="pc-unlink-btn">Unlink</button>
             </div>
             <span id="fileName" class="file-name">&mdash;</span>
             <span id="fileDims" class="file-dims tabular"></span>
@@ -42,11 +42,11 @@
       </div>
 
       <div class="app-topbar-utility">
-        <button id="pcStatusPill" class="pc-status-pill offline" data-tip="Open PhotoCraft connection &amp; plug-in settings">
+        <button id="pcStatusPill" class="pc-status-pill offline">
           <span class="pc-status-dot"></span>
           <span id="pcStatusPillText">PhotoCraft: Offline</span>
         </button>
-        <button id="settingsBtn" class="titlebar-btn" data-tip="Open Settings" aria-label="Settings">
+        <button id="settingsBtn" class="titlebar-btn" data-tip="Settings" aria-label="Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
@@ -61,7 +61,6 @@
         <div class="settings-header welcome-header">
           <div class="welcome-title-wrap">
             <h2>Welcome to PhotoCraft Cutout</h2>
-            <p class="welcome-subtitle">Quick setup &mdash; change any of these anytime in Settings.</p>
           </div>
         </div>
 
@@ -74,7 +73,7 @@
             </div>
             <div id="welcomeModelGrid" class="welcome-model-grid" role="radiogroup" aria-label="Default cutout model"></div>
             <div id="welcomeModelDlRow" class="welcome-model-dl hidden">
-              <span id="welcomeModelDlText" class="settings-hint">This model isn't downloaded yet.</span>
+              <span id="welcomeModelDlText" class="settings-hint">Not downloaded yet.</span>
               <button id="welcomeModelDlBtn" class="btn btn-secondary btn-small">Download Now</button>
             </div>
           </div>
@@ -91,7 +90,7 @@
                 <button id="welcomePcActionBtn" class="btn btn-secondary btn-small hidden">Install Plug-ins</button>
               </div>
             </div>
-            <p id="welcomePcStatus" class="settings-hint">Skip this if you plan to use PhotoCraft Cutout as a standalone app.</p>
+            <p id="welcomePcStatus" class="settings-hint hidden"></p>
           </div>
 
           <!-- Card 3: Close behavior & Appearance -->
@@ -99,12 +98,12 @@
             <span class="settings-section-title">Preferences</span>
             <div class="settings-two-col">
               <div class="settings-field">
-                <span class="settings-label">When closing the window</span>
+                <span class="settings-label">Close button</span>
                 <div class="theme-toggle" id="welcomeTrayToggle">
                   <button type="button" class="theme-option active" data-welcome-tray="exit">Exit App</button>
                   <button type="button" class="theme-option" data-welcome-tray="tray">Keep in Tray</button>
                 </div>
-                <p class="settings-hint">Tray mode keeps PhotoCraft menu plug-ins ready in one click.</p>
+                <p class="settings-hint">Keeps PhotoCraft plug-ins active in the background.</p>
               </div>
               <div class="settings-field">
                 <span class="settings-label">Theme</span>
@@ -113,7 +112,6 @@
                   <button type="button" class="theme-option" data-welcome-theme="light">Light</button>
                   <button type="button" class="theme-option" data-welcome-theme="system">System</button>
                 </div>
-                <p class="settings-hint">Follows your OS theme when set to System.</p>
               </div>
             </div>
           </div>
@@ -126,262 +124,76 @@
       </div>
     </div>
 
-    <!-- Settings modal (top-anchored tabbed modal so tabs stay stationary and fit without scrollbars) -->
+    <!-- Settings modal (4 stationary tabs: General | PhotoCraft | System | About) -->
     <div id="settingsOverlay" class="settings-overlay settings-overlay-top hidden" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="settings-panel">
         <div class="settings-header">
           <h2>Settings</h2>
-          <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
-            <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-settings-tab="photocraft">PhotoCraft</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="models">Models</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="export">Export</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="performance">Performance</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="general">General</button>
+          <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+            <button type="button" class="settings-tab active" role="tab" aria-selected="true" data-settings-tab="general">General</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="photocraft">PhotoCraft</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="system">System</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="about">About</button>
           </div>
-          <button id="settingsCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Settings (Esc)" aria-label="Close">
+          <button id="settingsCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close (Esc)" aria-label="Close">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
 
-        <!-- Tab 1: PhotoCraft -->
-        <div class="settings-tab-pane active" data-settings-pane="photocraft" role="tabpanel">
-          <div id="photocraftSettingsSection" class="settings-card-stack">
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <span class="settings-section-title"><span class="settings-step-badge">1</span>Executable &amp; Connection</span>
-                <div class="settings-inline-actions">
-                  <span class="settings-label">Port</span>
-                  <input id="pcPortInput" class="text-input pc-port-input tabular" type="number" min="1024" max="65535" value="18492" aria-label="PhotoCraft control port" />
-                  <button id="pcReconnectBtn" class="btn btn-ghost btn-small">Refresh</button>
-                </div>
-              </div>
-              <p class="settings-hint settings-status-line" id="pcSettingsStatus">Checking PhotoCraft&hellip;</p>
-              <div class="settings-action-row">
-                <div class="settings-path-wrap">
-                  <span class="settings-sublabel">PhotoCraft executable</span>
-                  <span id="pcExePathLabel" class="bg-image-name">Auto-detect</span>
-                </div>
-                <div class="settings-inline-actions">
-                  <button id="pcChooseExeBtn" class="btn btn-ghost btn-small">Choose photocraft.exe&hellip;</button>
-                  <button id="pcLaunchBtn" class="btn btn-secondary btn-small">Launch PhotoCraft</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div class="settings-title-group">
-                  <span class="settings-section-title"><span class="settings-step-badge">2</span>Menu Plug-ins (Filter &rsaquo; Plug-ins)</span>
-                  <span id="pcPluginBadge" class="pc-plugin-badge not_installed">Missing</span>
-                </div>
-                <div class="settings-inline-actions">
-                  <button id="pcInstallPluginsBtn" class="btn btn-secondary btn-small">Install Menu Plug-ins</button>
-                  <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to Folder&hellip;</button>
-                  <button id="pcUninstallPluginsBtn" class="btn btn-cancel btn-small" disabled data-tip="No menu plug-ins are currently installed">Uninstall</button>
-                </div>
-              </div>
-              <p class="settings-hint" id="pcPluginInstallHint">Installs Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor under Filter &rsaquo; Plug-ins.</p>
-              <p class="settings-hint pc-missing-list hidden" id="pcMissingList"></p>
-            </div>
-
-            <div class="settings-card settings-prefs-card">
-              <span class="settings-section-title">Behavior</span>
-              <div class="settings-pref-row">
-                <div class="settings-pref-copy">
-                  <span class="settings-label">When closing the window</span>
-                  <span class="settings-hint">Tray mode keeps PhotoCraft menu plug-ins ready in one click.</span>
-                </div>
-                <div class="theme-toggle compact-toggle" id="pcTrayToggle">
-                  <button type="button" class="theme-option active" data-pc-tray="exit">Exit App</button>
-                  <button type="button" class="theme-option" data-pc-tray="tray">Keep in Tray</button>
-                </div>
-              </div>
-              <div class="settings-switch-list">
-                <label class="toggle-switch-row">
-                  <span class="toggle-switch-label">Hide original layer when applying a New Cutout Layer</span>
-                  <input type="checkbox" id="pcHideSourceCheck" class="toggle-switch-input" checked />
-                  <span class="toggle-switch-track" aria-hidden="true"></span>
-                </label>
-                <label class="toggle-switch-row">
-                  <span class="toggle-switch-label">Auto-register menu plug-ins when PhotoCraft connects</span>
-                  <input type="checkbox" id="pcAutoInstallCheck" class="toggle-switch-input" checked />
-                  <span class="toggle-switch-track" aria-hidden="true"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 2: Models -->
-        <div class="settings-tab-pane" data-settings-pane="models" role="tabpanel">
-          <div class="settings-models-grid">
-            <div id="modelsSection" class="settings-card">
-              <div class="settings-card-head">
-                <span class="settings-section-title">Active &amp; Built-in Models</span>
-                <select id="modelSelect" class="model-select model-select-compact" aria-label="Active cutout model" data-tip="Model used by Remove Background and PhotoCraft plug-ins"></select>
-              </div>
-              <span id="modelsHwHint" class="settings-hint-inline models-hw-sub"></span>
-              <div id="modelDownloadList" class="model-catalog-list"></div>
-              <p class="settings-hint">On-demand models download from upstream Hugging Face / GitHub into <code>data/models</code> with SHA-256 verification.</p>
-            </div>
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <span class="settings-section-title">Custom ONNX Models</span>
-                <div class="settings-inline-actions">
-                  <button id="addModelChooseBtn" class="btn btn-ghost btn-small">Choose .onnx&hellip;</button>
-                  <button id="addModelBtn" class="btn btn-confirm btn-small" disabled>Add Model</button>
-                </div>
-              </div>
-              <span id="addModelFile" class="bg-image-name">No file chosen</span>
-              <div class="settings-form-stack">
-                <input id="addModelName" class="text-input" type="text" maxlength="60" placeholder="Model name" aria-label="Model name" />
-                <div class="settings-form-split">
-                  <select id="addModelKind" class="model-select size-select" aria-label="Model architecture">
-                    <option value="standard">BiRefNet (1024)</option>
-                    <option value="isnet">IS-Net (1024)</option>
-                    <option value="u2net">U2-Net (320)</option>
-                  </select>
-                  <input id="addModelSize" class="text-input tabular add-model-size" type="number" min="64" max="4096" value="1024" aria-label="Model input size in pixels" data-tip="Square input size in pixels" />
-                </div>
-                <input id="addModelDesc" class="text-input" type="text" maxlength="200" placeholder="Short description" aria-label="Model description" />
-              </div>
-              <p class="settings-hint">Import any compatible ONNX background-removal model. Pick its architecture and square input size.</p>
-              <div id="customModelList" class="custom-model-list"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 3: Export -->
-        <div class="settings-tab-pane" data-settings-pane="export" role="tabpanel">
-          <div class="settings-two-col">
-            <div class="settings-card">
-              <span class="settings-section-title">Format &amp; Scaling</span>
-              <div class="settings-field">
-                <span class="settings-label">File format</span>
-                <div class="theme-toggle" id="formatToggle">
-                  <button type="button" class="theme-option" data-format="png">PNG</button>
-                  <button type="button" class="theme-option" data-format="jpg">JPG</button>
-                  <button type="button" class="theme-option" data-format="webp">WebP</button>
-                </div>
-                <p class="settings-hint export-hint hidden" id="exportSettingsHint"></p>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">Scaling (max 100%)</span>
-                <div class="theme-toggle scale-preset-bar" id="scaleIncrementToggle">
-                  <button type="button" class="theme-option" data-scale="25">25%</button>
-                  <button type="button" class="theme-option" data-scale="50">50%</button>
-                  <button type="button" class="theme-option" data-scale="75">75%</button>
-                  <button type="button" class="theme-option active" data-scale="100">100%</button>
-                </div>
-                <div class="scale-dims-row">
-                  <label class="scale-dim-field">
-                    <span>X</span>
-                    <input id="scaleWidthInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Width" aria-label="Output width in pixels" />
-                  </label>
-                  <span class="scale-lock-icon" data-tip="Aspect ratio locked" aria-label="Aspect ratio locked">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                    </svg>
-                  </span>
-                  <label class="scale-dim-field">
-                    <span>Y</span>
-                    <input id="scaleHeightInput" type="number" class="text-input tabular" min="1" max="12000" placeholder="Height" aria-label="Output height in pixels" />
-                  </label>
-                  <span class="settings-hint scale-px-unit">px</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <span class="settings-section-title">File Options</span>
-              <div class="settings-field">
-                <span class="settings-label">Auto-crop transparent margins</span>
-                <div class="theme-toggle" id="autoCropToggle">
-                  <button type="button" class="theme-option" data-autocrop="off">Off</button>
-                  <button type="button" class="theme-option" data-autocrop="on">On</button>
-                </div>
-                <p class="settings-hint">Trims empty transparent padding around the cutout when saving.</p>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">File name pattern</span>
-                <input id="fileNameTemplate" class="text-input" type="text" maxlength="80" placeholder="{name}-cutout" aria-label="File name pattern" />
-                <p class="settings-hint">Use <code>{name}</code> for the source file name.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 4: Performance -->
-        <div class="settings-tab-pane" data-settings-pane="performance" role="tabpanel">
-          <div class="settings-two-col">
-            <div class="settings-card">
-              <span class="settings-section-title">GPU Acceleration</span>
-              <div class="theme-toggle" id="gpuToggle">
-                <button class="theme-option" data-gpu="auto">Auto</button>
-                <button class="theme-option" data-gpu="on">On</button>
-                <button class="theme-option" data-gpu="off">Off</button>
-              </div>
-              <p class="settings-hint" id="gpuStatusText"></p>
-              <p class="settings-hint">Auto uses dedicated GPUs and skips slower integrated graphics. Falls back to CPU automatically if a model isn't supported. Applies to the next cutout.</p>
-              <p id="gpuExperimentalNote" class="settings-hint hidden">On Linux, GPU acceleration via WebGPU is experimental (needs Vulkan drivers). Switch On to try it.</p>
-            </div>
-            <div class="settings-card">
-              <span class="settings-section-title">Memory &amp; Speed</span>
-              <div class="settings-field">
-                <span class="settings-label">Low-memory mode</span>
-                <div class="theme-toggle" id="lowMemToggle">
-                  <button class="theme-option" data-lowmem="auto">Auto</button>
-                  <button class="theme-option" data-lowmem="on">On</button>
-                  <button class="theme-option" data-lowmem="off">Off</button>
-                </div>
-                <p class="settings-hint" id="lowMemStatusText"></p>
-              </div>
-              <div class="settings-field">
-                <span class="settings-label">Processing resolution</span>
-                <div class="theme-toggle" id="resToggle">
-                  <button class="theme-option" data-res="auto">Auto</button>
-                  <button class="theme-option" data-res="full">Full</button>
-                  <button class="theme-option" data-res="reduced">Reduced</button>
-                </div>
-                <p class="settings-hint" id="resStatusText"></p>
-              </div>
-              <p class="settings-hint">Auto enables low-memory mode under ~10 GB RAM: frees idle models after 1 min and runs at 75% resolution. Applies to the next cutout.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 4: General & Appearance -->
-        <div class="settings-tab-pane" data-settings-pane="general" role="tabpanel">
+        <!-- Tab 1: General (Saving, Behavior, Theme & Custom Themes) -->
+        <div class="settings-tab-pane active" data-settings-pane="general" role="tabpanel">
           <div class="settings-card-stack">
             <div class="settings-two-col">
               <div class="settings-card">
-                <span class="settings-section-title">Theme</span>
-                <div class="theme-toggle" id="themeToggle">
-                  <button data-theme-choice="dark" class="theme-option">Dark</button>
-                  <button data-theme-choice="light" class="theme-option">Light</button>
-                  <button data-theme-choice="system" class="theme-option">System</button>
+                <span class="settings-section-title">Saving</span>
+                <div class="settings-field">
+                  <span class="settings-label">File format</span>
+                  <div class="theme-toggle" id="formatToggle">
+                    <button type="button" class="theme-option" data-format="png">PNG</button>
+                    <button type="button" class="theme-option" data-format="jpg">JPG</button>
+                    <button type="button" class="theme-option" data-format="webp">WebP</button>
+                  </div>
+                  <p class="settings-hint export-hint hidden" id="exportSettingsHint"></p>
                 </div>
-                <p class="settings-hint">All images and settings stay local inside this folder's <code>data/</code> directory.</p>
-              </div>
-              <div class="settings-card">
-                <div class="settings-card-head">
-                  <span class="settings-section-title">Updates</span>
-                  <div class="settings-inline-actions">
-                    <button id="checkUpdatesBtn" class="btn btn-ghost btn-small">Check for Updates</button>
-                    <button id="openUpdateBtn" class="btn btn-secondary btn-small hidden">Download</button>
+                <div class="settings-field">
+                  <span class="settings-label">Auto-crop margins</span>
+                  <div class="theme-toggle" id="autoCropToggle">
+                    <button type="button" class="theme-option" data-autocrop="off">Off</button>
+                    <button type="button" class="theme-option" data-autocrop="on">On</button>
                   </div>
                 </div>
-                <p class="settings-hint" id="updateStatus">PhotoCraft Cutout only connects to GitHub when you click this button.</p>
+                <div class="settings-field">
+                  <span class="settings-label">File name pattern</span>
+                  <input id="fileNameTemplate" class="text-input" type="text" maxlength="80" placeholder="{name}-cutout" aria-label="File name pattern" />
+                  <p class="settings-hint"><code>{name}</code> = source file name</p>
+                </div>
               </div>
-            </div>
 
-            <div class="settings-card settings-compact-switch-card">
-              <label class="toggle-switch-row">
-                <span class="toggle-switch-label">Always replace current image on drag or paste without asking</span>
-                <input type="checkbox" id="alwaysReplaceCheck" class="toggle-switch-input" />
-                <span class="toggle-switch-track" aria-hidden="true"></span>
-              </label>
+              <div class="settings-card">
+                <span class="settings-section-title">Behavior &amp; Theme</span>
+                <div class="settings-field">
+                  <span class="settings-label">Theme</span>
+                  <div class="theme-toggle" id="themeToggle">
+                    <button data-theme-choice="dark" class="theme-option">Dark</button>
+                    <button data-theme-choice="light" class="theme-option">Light</button>
+                    <button data-theme-choice="system" class="theme-option">System</button>
+                  </div>
+                </div>
+                <div class="settings-field">
+                  <span class="settings-label">Close button</span>
+                  <div class="theme-toggle" id="pcTrayToggle">
+                    <button type="button" class="theme-option active" data-pc-tray="exit">Exit App</button>
+                    <button type="button" class="theme-option" data-pc-tray="tray">Keep in Tray</button>
+                  </div>
+                </div>
+                <div class="settings-switch-list">
+                  <label class="toggle-switch-row">
+                    <span class="toggle-switch-label">Replace open image on drag or paste</span>
+                    <input type="checkbox" id="alwaysReplaceCheck" class="toggle-switch-input" />
+                    <span class="toggle-switch-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <div class="settings-card">
@@ -443,15 +255,166 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
 
-            <div class="settings-card settings-links-card">
+        <!-- Tab 2: PhotoCraft -->
+        <div class="settings-tab-pane" data-settings-pane="photocraft" role="tabpanel">
+          <div class="settings-card-stack">
+            <div class="settings-card">
               <div class="settings-card-head">
-                <span class="settings-section-title">Project &amp; Links</span>
+                <span class="settings-section-title"><span class="settings-step-badge">1</span>Executable &amp; Connection</span>
                 <div class="settings-inline-actions">
-                  <button id="reopenWelcomeBtn" class="btn btn-ghost btn-small">Quick Setup&hellip;</button>
-                  <p class="settings-version hidden" id="appVersion"></p>
+                  <span class="settings-label">Port</span>
+                  <input id="pcPortInput" class="text-input pc-port-input tabular" type="number" min="1024" max="65535" value="18492" aria-label="PhotoCraft control port" />
+                  <button id="pcReconnectBtn" class="btn btn-ghost btn-small">Refresh</button>
                 </div>
               </div>
+              <p class="settings-hint settings-status-line" id="pcSettingsStatus">Checking PhotoCraft&hellip;</p>
+              <div class="settings-action-row">
+                <div class="settings-path-wrap">
+                  <span class="settings-sublabel">PhotoCraft executable</span>
+                  <span id="pcExePathLabel" class="bg-image-name">Auto-detect</span>
+                </div>
+                <div class="settings-inline-actions">
+                  <button id="pcChooseExeBtn" class="btn btn-ghost btn-small">Choose photocraft.exe&hellip;</button>
+                  <button id="pcLaunchBtn" class="btn btn-secondary btn-small">Launch PhotoCraft</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div class="settings-title-group">
+                  <span class="settings-section-title"><span class="settings-step-badge">2</span>Menu Plug-ins</span>
+                  <span id="pcPluginBadge" class="pc-plugin-badge not_installed">Missing</span>
+                </div>
+                <div class="settings-inline-actions">
+                  <button id="pcInstallPluginsBtn" class="btn btn-secondary btn-small">Install Menu Plug-ins</button>
+                  <button id="pcInstallPluginsDirBtn" class="btn btn-ghost btn-small">Save to Folder&hellip;</button>
+                  <button id="pcUninstallPluginsBtn" class="btn btn-cancel btn-small" disabled>Uninstall</button>
+                </div>
+              </div>
+              <p class="settings-hint" id="pcPluginInstallHint">Mask, Cutout Layer, and Open in Editor (Filter &rsaquo; Plug-ins).</p>
+              <p class="settings-hint pc-missing-list hidden" id="pcMissingList"></p>
+            </div>
+
+            <div class="settings-card settings-prefs-card">
+              <span class="settings-section-title">Options</span>
+              <div class="settings-switch-list">
+                <label class="toggle-switch-row">
+                  <span class="toggle-switch-label">Hide original layer on Cutout Layer</span>
+                  <input type="checkbox" id="pcHideSourceCheck" class="toggle-switch-input" checked />
+                  <span class="toggle-switch-track" aria-hidden="true"></span>
+                </label>
+                <label class="toggle-switch-row">
+                  <span class="toggle-switch-label">Auto-register plug-ins on connect</span>
+                  <input type="checkbox" id="pcAutoInstallCheck" class="toggle-switch-input" checked />
+                  <span class="toggle-switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: System (Models + Hardware) -->
+        <div class="settings-tab-pane" data-settings-pane="system" role="tabpanel">
+          <div class="settings-system-grid">
+            <div class="settings-card-stack">
+              <div id="modelsSection" class="settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-section-title">Models</span>
+                  <select id="modelSelect" class="model-select model-select-compact" aria-label="Active cutout model"></select>
+                </div>
+                <span id="modelsHwHint" class="settings-hint-inline models-hw-sub"></span>
+                <div id="modelDownloadList" class="model-catalog-list"></div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <span class="settings-section-title">Custom ONNX Models</span>
+                  <button id="customOnnxToggleBtn" type="button" class="btn btn-ghost btn-small">Import .onnx&hellip;</button>
+                </div>
+                <div id="customOnnxForm" class="custom-onnx-form hidden">
+                  <div class="settings-inline-actions custom-onnx-file-row">
+                    <button id="addModelChooseBtn" class="btn btn-ghost btn-small">Choose .onnx&hellip;</button>
+                    <span id="addModelFile" class="bg-image-name">No file chosen</span>
+                    <button id="addModelBtn" class="btn btn-confirm btn-small" disabled>Add Model</button>
+                  </div>
+                  <div class="settings-form-stack">
+                    <div class="settings-form-split">
+                      <input id="addModelName" class="text-input" type="text" maxlength="60" placeholder="Model name" aria-label="Model name" />
+                      <select id="addModelKind" class="model-select size-select" aria-label="Model architecture">
+                        <option value="standard">BiRefNet (1024)</option>
+                        <option value="isnet">IS-Net (1024)</option>
+                        <option value="u2net">U2-Net (320)</option>
+                      </select>
+                      <input id="addModelSize" class="text-input tabular add-model-size" type="number" min="64" max="4096" value="1024" aria-label="Input size in pixels" data-tip="Input size (px)" />
+                    </div>
+                    <input id="addModelDesc" class="text-input" type="text" maxlength="200" placeholder="Short description (optional)" aria-label="Model description" />
+                  </div>
+                </div>
+                <div id="customModelList" class="custom-model-list"></div>
+              </div>
+            </div>
+
+            <div class="settings-card-stack">
+              <div class="settings-card">
+                <span class="settings-section-title">GPU Acceleration</span>
+                <div class="theme-toggle" id="gpuToggle">
+                  <button class="theme-option" data-gpu="auto">Auto</button>
+                  <button class="theme-option" data-gpu="on">On</button>
+                  <button class="theme-option" data-gpu="off">Off</button>
+                </div>
+                <p class="settings-hint" id="gpuStatusText"></p>
+                <p class="settings-hint">Auto uses dedicated GPUs and falls back to CPU.</p>
+                <p id="gpuExperimentalNote" class="settings-hint hidden">Linux WebGPU is experimental (needs Vulkan).</p>
+              </div>
+              <div class="settings-card">
+                <span class="settings-section-title">Memory &amp; Resolution</span>
+                <div class="settings-field">
+                  <span class="settings-label">Low-memory mode</span>
+                  <div class="theme-toggle" id="lowMemToggle">
+                    <button class="theme-option" data-lowmem="auto">Auto</button>
+                    <button class="theme-option" data-lowmem="on">On</button>
+                    <button class="theme-option" data-lowmem="off">Off</button>
+                  </div>
+                  <p class="settings-hint" id="lowMemStatusText"></p>
+                </div>
+                <div class="settings-field">
+                  <span class="settings-label">Processing resolution</span>
+                  <div class="theme-toggle" id="resToggle">
+                    <button class="theme-option" data-res="auto">Auto</button>
+                    <button class="theme-option" data-res="full">Full</button>
+                    <button class="theme-option" data-res="reduced">Reduced</button>
+                  </div>
+                  <p class="settings-hint" id="resStatusText"></p>
+                </div>
+                <p class="settings-hint">Auto enables below ~10 GB RAM (frees idle models, 75% resolution).</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: About -->
+        <div class="settings-tab-pane" data-settings-pane="about" role="tabpanel">
+          <div class="settings-card-stack">
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div class="settings-title-group">
+                  <span class="settings-section-title">PhotoCraft Cutout</span>
+                  <span class="about-version-pill tabular" id="appVersion"></span>
+                </div>
+                <div class="settings-inline-actions">
+                  <button id="checkUpdatesBtn" class="btn btn-ghost btn-small">Check for Updates</button>
+                  <button id="openUpdateBtn" class="btn btn-secondary btn-small hidden">Download</button>
+                </div>
+              </div>
+              <p class="settings-hint hidden" id="updateStatus"></p>
+            </div>
+
+            <div class="settings-card settings-links-card">
+              <span class="settings-section-title">Links</span>
               <div class="community-links settings-links-grid">
                 <button class="community-link" data-url="https://github.com/Avelgene/photocraft-cutout">
                   <span>PhotoCraft Cutout GitHub</span><span class="community-link-arrow" aria-hidden="true">&#8599;</span>
@@ -473,31 +436,31 @@
     </div>
 
     <main class="app">
-      <!-- Empty / drop state -->
+      <!-- Empty state / dropzone -->
       <section id="dropzone" class="dropzone">
         <div class="dropzone-inner">
-          <div class="dropzone-icon-wrap" aria-hidden="true">
+          <div class="dropzone-icon">
             <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
               <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
           <p class="dropzone-title">Drop an image here</p>
-          <p class="dropzone-subtitle">PNG, JPG, WebP, BMP, TIFF, or GIF &mdash; any resolution &middot; <kbd class="kbd">Ctrl+V</kbd> to paste</p>
+          <p class="dropzone-subtitle">PNG, JPG, WebP, BMP, TIFF, GIF &middot; <kbd class="kbd">Ctrl+V</kbd> to paste</p>
           <div class="dropzone-actions">
             <button id="browseBtn" class="btn btn-primary">Open Image</button>
           </div>
-          <div id="pcDropBar" class="pc-drop-bar">
+          <div class="pc-drop-bar">
             <div class="pc-drop-head">
               <span id="pcDropLabel" class="pc-drop-label">PhotoCraft</span>
               <span id="pcDropPluginAlert" class="pc-plugin-badge not_installed hidden">Plug-ins missing</span>
             </div>
             <div class="pc-drop-actions">
-              <button id="pcDropChooseBtn" class="btn btn-ghost btn-small hidden" title="Choose your photocraft.exe executable">Select photocraft.exe&hellip;</button>
+              <button id="pcDropChooseBtn" class="btn btn-ghost btn-small hidden">Select photocraft.exe&hellip;</button>
               <button id="pcDropLaunchBtn" class="btn btn-ghost btn-small">Launch PhotoCraft</button>
-              <button id="pcDropInstallPluginsBtn" class="btn btn-attention btn-small hidden" title="Install or update the PhotoCraft Cutout menu plug-ins">Install Plug-ins</button>
-              <button id="pcDropPullBtn" class="btn btn-secondary btn-small hidden" title="Load the active PhotoCraft layer into PhotoCraft Cutout">Pull Active Layer</button>
-              <button id="pcDropQuickMaskBtn" class="btn btn-ghost btn-small hidden" title="Remove background with the active model and apply as a non-destructive Layer Mask in PhotoCraft">Quick Mask</button>
-              <button id="pcDropQuickCutoutBtn" class="btn btn-ghost btn-small hidden" title="Remove background with the active model and create a new transparent Cutout Layer in PhotoCraft">Quick Cutout</button>
+              <button id="pcDropInstallPluginsBtn" class="btn btn-attention btn-small hidden">Install Plug-ins</button>
+              <button id="pcDropPullBtn" class="btn btn-secondary btn-small hidden">Pull Active Layer</button>
+              <button id="pcDropQuickMaskBtn" class="btn btn-ghost btn-small hidden">Quick Mask</button>
+              <button id="pcDropQuickCutoutBtn" class="btn btn-ghost btn-small hidden">Quick Cutout</button>
             </div>
           </div>
         </div>
@@ -507,20 +470,20 @@
       <!-- Workspace (populated once a single image is loaded) -->
       <section id="workspace" class="workspace hidden">
         <div class="canvas-row">
-          <div class="canvas-pane" id="originalPane">
+          <div class="canvas-pane">
             <div class="pane-head">
-              <span class="pane-label" id="originalPaneLabel">Original</span>
+              <span class="pane-label">Original</span>
               <span class="pane-mode-pill hidden" id="originalModePill"></span>
             </div>
             <div class="pane-frame zoomable" id="originalFrame">
               <img id="originalImg" alt="Original image" draggable="false" />
               <canvas id="eraseCanvas" class="touchup-canvas hidden"></canvas>
               <canvas id="refineCanvas" class="touchup-canvas hidden"></canvas>
-              <button id="originalZoomResetBtn" type="button" class="zoom-reset-overlay hidden" data-tip="Reset zoom to 100% (or double-click)" aria-label="Reset zoom">100% &middot; Reset</button>
+              <button id="originalZoomResetBtn" type="button" class="zoom-reset-overlay hidden" aria-label="Reset zoom">100% &middot; Reset</button>
             </div>
           </div>
 
-          <div class="canvas-pane" id="resultPane">
+          <div class="canvas-pane">
             <div class="pane-head">
               <span class="pane-label">Result</span>
               <span class="pane-mode-pill hidden" id="resultModePill"></span>
@@ -529,10 +492,8 @@
               <img id="resultImg" alt="Background removed result" class="hidden" draggable="false" />
               <canvas id="eraseResultCanvas" class="touchup-canvas hidden"></canvas>
               <canvas id="refineDropCanvas" class="touchup-canvas hidden"></canvas>
-              <button id="resultZoomResetBtn" type="button" class="zoom-reset-overlay hidden" data-tip="Reset zoom to 100% (or double-click)" aria-label="Reset zoom">100% &middot; Reset</button>
-              <div id="resultPlaceholder" class="result-placeholder">
-                <p>Click "Remove Background" to see your cutout</p>
-              </div>
+              <button id="resultZoomResetBtn" type="button" class="zoom-reset-overlay hidden" aria-label="Reset zoom">100% &middot; Reset</button>
+              <div id="resultPlaceholder" class="result-placeholder"></div>
               <div id="processingOverlay" class="processing-overlay hidden">
                 <div class="spinner"></div>
                 <p id="processingLabel">Removing background&hellip;</p>
@@ -544,11 +505,11 @@
         <!-- Refine Cutout dock: Left (Original) = Keep (right-click Drop), Right (Result) = Drop (right-click Keep) -->
         <div id="touchupBar" class="touchup-bar refine-bar hidden">
           <div class="refine-zone refine-zone-paint">
-            <div class="refine-legend" data-tip="Left-click paints the pane's mode; right-click paints the opposite. Middle-click drags when zoomed.">
+            <div class="refine-legend" data-tip="Right-click swaps · Middle-drag pans">
               <span class="refine-legend-chip chip-keep"><span class="mode-dot mode-dot-keep"></span>Original: Keep</span>
               <span class="refine-legend-chip chip-drop"><span class="mode-dot mode-dot-drop"></span>Result: Drop</span>
             </div>
-            <label class="touchup-size" data-tip="Brush size ([ and ] keys)">
+            <label class="touchup-size" data-tip="[ / ]">
               <span>Size</span>
               <input type="range" id="brushSize" class="edge-slider" min="6" max="120" value="36" aria-label="Brush size" />
               <span id="brushSizeVal" class="size-val tabular">36px</span>
@@ -558,42 +519,24 @@
           <span class="bar-divider" aria-hidden="true"></span>
 
           <div class="refine-zone refine-zone-tools">
-            <div class="theme-toggle" id="refineEngineToggle" data-tip="Engine used when pressing Re-evaluate">
-              <button class="theme-option active" data-refine-engine="local" data-tip="Re-run your active cutout model on a high-res crop with edge snapping">Standard</button>
-              <button class="theme-option" data-refine-engine="vitmatte" data-tip="Optional ViTMatte-Small matting (~104 MB download) for fine hair and low-contrast edges">ViTMatte</button>
-            </div>
-            <div class="bar-btn-group">
-              <button id="touchupUndoBtn" class="btn btn-ghost btn-small" disabled data-tip="Undo (Ctrl+Z)">Undo</button>
-              <button id="touchupRedoBtn" class="btn btn-ghost btn-small" disabled data-tip="Redo (Ctrl+Y)">Redo</button>
-              <button id="refineClearBtn" class="btn btn-ghost btn-small" disabled data-tip="Clear highlights">Clear</button>
-            </div>
-          </div>
-
-          <div class="refine-zone refine-zone-cta">
-            <button id="refineApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled data-tip="Re-evaluate highlighted areas (Enter)">
+            <button id="refineClearBtn" class="btn btn-ghost btn-small" disabled>Clear</button>
+            <button id="refineApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
               <span>Re-evaluate</span>
             </button>
-            <button id="touchupCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Refine Cutout (Esc)" aria-label="Close Refine Cutout">
+          </div>
+
+          <div class="refine-zone refine-zone-cta">
+            <button id="touchupCloseBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close (Esc)" aria-label="Close Refine Cutout">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
         </div>
 
-        <div id="vitmatteNotice" class="vitmatte-notice hidden">
-          <span id="vitmatteNoticeText">ViTMatte (~104 MB) downloads directly from Hugging Face (non-commercial dataset weights). Using Standard until installed.</span>
-          <div class="settings-inline-actions">
-            <button id="vitmatteDownloadBtn" class="btn btn-secondary btn-small">Download ViTMatte&hellip;</button>
-            <button id="vitmatteDismissBtn" class="btn btn-ghost btn-icon-sm" aria-label="Dismiss" data-tip="Dismiss">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Erase Object dock: matches Refine Cutout bar styling; Erase It sits right beside Undo -->
+        <!-- Erase Object dock: matches Refine Cutout bar styling -->
         <div id="eraseBar" class="touchup-bar refine-bar hidden">
           <div class="refine-zone refine-zone-paint">
-            <label class="touchup-size" data-tip="Brush size ([ and ] keys)">
+            <label class="touchup-size" data-tip="[ / ]">
               <span>Size</span>
               <input type="range" id="eraseBrushSize" class="edge-slider" min="6" max="160" value="40" aria-label="Brush size" />
               <span id="eraseBrushSizeVal" class="size-val tabular">40px</span>
@@ -603,53 +546,57 @@
           <span class="bar-divider" aria-hidden="true"></span>
 
           <div class="refine-zone refine-zone-tools">
-            <button id="eraseUndoBtn" class="btn btn-ghost btn-small" disabled data-tip="Undo (Ctrl+Z)">Undo</button>
-            <button id="eraseApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled data-tip="Erase highlighted objects (Enter)">Erase It</button>
+            <button id="eraseClearBtn" class="btn btn-ghost btn-small" disabled>Clear</button>
+            <button id="eraseApplyBtn" class="btn btn-confirm btn-small refine-cta-btn" disabled>Erase It</button>
           </div>
 
           <div class="refine-zone refine-zone-cta">
-            <button id="eraseDoneBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close Erase Object (Esc)" aria-label="Close Erase Object">
+            <button id="eraseDoneBtn" class="btn btn-ghost btn-icon-sm" data-tip="Close (Esc)" aria-label="Close Erase Object">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
         </div>
 
-        <div id="workspaceFooter" class="workspace-footer">
+        <div class="workspace-footer">
           <div class="footer-left">
-            <button id="removeBgBtn" class="btn btn-primary" data-tip="Remove background using active model">Remove Background</button>
-            <button id="cancelBtn" class="btn btn-cancel hidden" data-tip="Cancel background removal (Esc)">Cancel</button>
+            <button id="removeBgBtn" class="btn btn-primary">Remove Background</button>
+            <button id="cancelBtn" class="btn btn-cancel hidden">Cancel</button>
             <div class="footer-group footer-edit-group">
               <span class="footer-group-label">Edit</span>
-              <button id="touchupBtn" class="btn btn-ghost" disabled data-tip="Remove background first to refine cutout">Refine Cutout</button>
-              <button id="eraseBtn" class="btn btn-ghost" data-tip="Paint over unwanted objects to fill them in">Erase Object</button>
-              <div class="preset-split" id="singlePresetSplit">
-                <button id="exportOptionsBtn" class="btn btn-ghost preset-split-main export-options-btn" disabled data-tip="Remove background or erase first to style the result">
+              <button id="eraseBtn" class="btn btn-ghost">Erase Object</button>
+              <button id="touchupBtn" class="btn btn-ghost" disabled>Refine Cutout</button>
+              <div class="preset-split">
+                <button id="exportOptionsBtn" class="btn btn-ghost export-options-btn" disabled aria-haspopup="menu" aria-expanded="false">
                   <span class="export-preset-name">Style</span>
-                </button>
-                <button id="presetMenuBtn" class="btn btn-ghost preset-split-caret" disabled aria-label="Switch style preset" aria-haspopup="menu" aria-expanded="false" data-tip="Switch saved style preset">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
                 </button>
                 <div id="presetDropup" class="preset-dropup hidden" role="menu"></div>
               </div>
               <span class="footer-group-sep" aria-hidden="true"></span>
-              <button id="flipHBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip Result horizontally" aria-label="Flip Result horizontally">
+              <button id="flipHBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip horizontally" aria-label="Flip horizontally">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v18" stroke-dasharray="2.5 2.5" />
                   <path d="M9 7L4 12l5 5V7z" />
                   <path d="M15 7l5 5-5 5V7z" fill="currentColor" />
                 </svg>
               </button>
-              <button id="flipVBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip Result vertically" aria-label="Flip Result vertically">
+              <button id="flipVBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Flip vertically" aria-label="Flip vertically">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 12h18" stroke-dasharray="2.5 2.5" />
                   <path d="M7 9l5-5 5 5H7z" />
                   <path d="M7 15l5 5 5-5H7z" fill="currentColor" />
                 </svg>
               </button>
-              <button id="rotateBtn" class="btn btn-ghost btn-icon-footer" disabled data-tip="Rotate Result 90&deg; clockwise" aria-label="Rotate Result 90 degrees clockwise">
+              <span class="footer-group-sep" aria-hidden="true"></span>
+              <button id="undoBtn" class="btn btn-ghost btn-icon-footer" disabled aria-label="Undo">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                  <path d="M21 3v6h-6" />
+                  <path d="M3 7v6h6" />
+                  <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                </svg>
+              </button>
+              <button id="redoBtn" class="btn btn-ghost btn-icon-footer" disabled aria-label="Redo">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 7v6h-6" />
+                  <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
                 </svg>
               </button>
             </div>
@@ -658,17 +605,17 @@
           <div class="footer-right">
             <div class="footer-group footer-export-group">
               <span class="footer-group-label">Export</span>
-              <button id="copyBtn" class="btn btn-ghost btn-with-icon" disabled data-tip="Remove background or erase first">
+              <button id="copyBtn" class="btn btn-ghost btn-with-icon" disabled>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="9" y="9" width="13" height="13" rx="2" />
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                 </svg>
                 <span>Copy<span class="copy-btn-extra"> to Clipboard</span></span>
               </button>
-              <button id="exportBtn" class="btn btn-primary" disabled data-tip="Remove background or erase first">Save PNG</button>
+              <button id="exportBtn" class="btn btn-primary" disabled>Save PNG</button>
             </div>
-            <button id="pcApplyMaskBtn" class="btn btn-confirm-soft hidden" disabled data-tip="Send cutout back to PhotoCraft as a Layer Mask">Apply as Mask</button>
-            <button id="pcApplyCutoutBtn" class="btn btn-confirm hidden" disabled data-tip="Send cutout back to PhotoCraft as a new Cutout Layer">Apply as Cutout</button>
+            <button id="pcApplyMaskBtn" class="btn btn-confirm-soft hidden" disabled>Apply as Mask</button>
+            <button id="pcApplyCutoutBtn" class="btn btn-confirm hidden" disabled>Apply as Cutout</button>
           </div>
         </div>
       </section>
@@ -679,7 +626,7 @@
     <div id="brushCursor" class="brush-cursor hidden"></div>
 
     <!-- Docked 2-tab Style modal (Background | Edges & Effects + Style Presets; red X cancels/reverts, green check applies) -->
-    <div id="exportOverlay" class="export-overlay settings-overlay-top hidden" role="dialog" aria-modal="false" aria-label="Style: Background and Effects">
+    <div id="exportOverlay" class="export-overlay settings-overlay-top hidden" role="dialog" aria-modal="false" aria-label="Style">
       <div id="exportPopover" class="settings-panel export-modal-panel">
         <div class="settings-header">
           <h2>Style</h2>
@@ -688,10 +635,10 @@
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-export-tab="effects">Edges &amp; Effects</button>
           </div>
           <div class="modal-header-actions">
-            <button id="exportCancelBtn" class="btn btn-cancel btn-icon-sm" data-tip="Cancel changes (Esc)" aria-label="Cancel changes">
+            <button id="exportCancelBtn" class="btn btn-cancel btn-icon-sm" data-tip="Cancel (Esc)" aria-label="Cancel">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
-            <button id="exportApplyBtn" class="btn btn-confirm btn-icon-sm" data-tip="Apply style changes" aria-label="Apply style changes">
+            <button id="exportApplyBtn" class="btn btn-confirm btn-icon-sm" data-tip="Apply" aria-label="Apply">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
             </button>
           </div>
@@ -712,10 +659,6 @@
               <p class="settings-hint export-hint hidden" id="exportHint"></p>
             </div>
 
-            <div id="bgTransparentNote" class="settings-card">
-              <p class="settings-hint" style="margin:0;">Saves with full alpha transparency (PNG or WebP). Switch to Color, Gradient, Image, or Blurred to composite a background.</p>
-            </div>
-
             <div id="colorPicker" class="settings-card hidden">
               <div class="export-color-grid">
                 <div class="export-color-wheel-col">
@@ -726,11 +669,10 @@
                   <input type="range" id="valueSlider" class="value-slider" min="0" max="100" value="100" aria-label="Brightness" />
                 </div>
                 <div class="export-color-controls-col">
-                  <span class="settings-label">Hex &amp; Eyedropper</span>
                   <div class="color-hex-row">
                     <span class="color-preview" id="colorPreview"></span>
                     <input type="text" id="hexInput" class="hex-input tabular" maxlength="7" spellcheck="false" aria-label="Hex color" />
-                    <button id="eyedropperBtn" class="btn btn-ghost btn-small" data-tip="Pick a color from anywhere on screen">Pick</button>
+                    <button id="eyedropperBtn" class="btn btn-ghost btn-small">Pick</button>
                   </div>
                   <span class="settings-label">Swatches</span>
                   <div class="color-swatches" id="colorSwatches">
@@ -765,10 +707,9 @@
             </div>
 
             <div id="blurPicker" class="settings-card hidden">
-              <span class="settings-section-title">Blurred Original Background</span>
+              <span class="settings-section-title">Blur</span>
               <input type="range" id="blurSlider" class="edge-slider" min="5" max="100" step="5" value="50" aria-label="Background blur strength" />
               <div class="edge-labels"><span>Soft</span><span>Strong</span></div>
-              <p class="settings-hint">Places a blurred copy of the original photo behind the cutout.</p>
             </div>
           </div>
         </div>
@@ -779,7 +720,7 @@
             <div class="settings-card">
               <div class="settings-card-head">
                 <span class="settings-section-title">Edges</span>
-                <button id="edgeResetBtn" class="btn btn-ghost btn-small" disabled data-tip="Reset Softness, Shrink/Grow, and Defringe">Reset</button>
+                <button id="edgeResetBtn" class="btn btn-ghost btn-small" disabled>Reset</button>
               </div>
               <div class="settings-field">
                 <span class="settings-label">Softness</span>
@@ -792,7 +733,7 @@
                 <div class="edge-labels"><span>Shrink</span><span>Grow</span></div>
               </div>
               <div class="settings-field">
-                <span class="settings-label">Defringe (halo removal)</span>
+                <span class="settings-label">Defringe</span>
                 <input type="range" id="defringeSlider" class="edge-slider" min="0" max="100" step="5" value="0" aria-label="Color defringe strength" />
                 <div class="edge-labels"><span>Off</span><span>Strong</span></div>
               </div>
@@ -801,18 +742,18 @@
             <div class="settings-card">
               <div class="settings-card-head">
                 <span class="settings-section-title">Effects &amp; Color</span>
-                <button id="colorAdjustResetBtn" class="btn btn-ghost btn-small" disabled data-tip="Reset Brightness, Contrast, and Saturation">Reset Color</button>
+                <button id="colorAdjustResetBtn" class="btn btn-ghost btn-small" disabled>Reset Color</button>
               </div>
               <div class="settings-field">
                 <div class="shadow-head-row">
                   <span class="settings-label">Shadow</span>
                   <div class="shadow-controls-inline">
                     <div class="theme-toggle compact-toggle shadow-mode-toggle" id="shadowModeToggle">
-                      <button type="button" class="theme-option active" data-shadow-mode="outer" data-tip="Drop shadow cast behind the cutout">Outer</button>
-                      <button type="button" class="theme-option" data-shadow-mode="inner" data-tip="Recessed shadow cast inside the edge (embed look)">Inner</button>
+                      <button type="button" class="theme-option active" data-shadow-mode="outer">Outer</button>
+                      <button type="button" class="theme-option" data-shadow-mode="inner">Inner</button>
                     </div>
                     <div class="shadow-dial-wrap" id="shadowDialWrap">
-                      <button type="button" id="shadowAngleDial" class="shadow-angle-dial" aria-label="Shadow direction angle" data-tip="Drag to aim shadow (snaps to 45° ticks; double-click resets to 90°)">
+                      <button type="button" id="shadowAngleDial" class="shadow-angle-dial" aria-label="Shadow direction angle">
                         <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
                           <circle cx="18" cy="18" r="15.5" class="dial-ring" />
                           <line x1="29.5" y1="18" x2="33.2" y2="18" class="dial-tick" />
@@ -836,7 +777,7 @@
               </div>
               <div class="settings-field">
                 <div class="settings-card-head">
-                  <span class="settings-label">Sticker outline</span>
+                  <span class="settings-label">Outline</span>
                   <input type="color" id="outlineColor" class="color-input color-input-sm" aria-label="Outline color" data-tip="Outline color" />
                 </div>
                 <input type="range" id="outlineSlider" class="edge-slider" min="0" max="100" step="5" value="0" aria-label="Outline width" />
@@ -855,7 +796,7 @@
         <div class="style-presets-bar">
           <span class="settings-label">Presets</span>
           <select id="presetSelect" class="model-select style-preset-select" aria-label="Saved style presets"></select>
-          <input id="presetName" class="text-input style-preset-input" type="text" maxlength="40" placeholder="Save current style as&hellip;" aria-label="Style preset name" />
+          <input id="presetName" class="text-input style-preset-input" type="text" maxlength="15" placeholder="Save style as&hellip;" aria-label="Style preset name" />
           <button id="presetSaveBtn" class="btn btn-confirm btn-small" disabled>Save</button>
           <button id="presetDeleteBtn" class="btn btn-cancel btn-small" disabled>Delete</button>
         </div>
@@ -868,7 +809,7 @@
         <div class="confirm-modal-head">
           <h2 id="replaceConfirmTitle">Replace current image?</h2>
         </div>
-        <p id="replaceConfirmDesc" class="confirm-modal-desc">Loading a new image will replace the current image and any unsaved edits.</p>
+        <p id="replaceConfirmDesc" class="confirm-modal-desc">Unsaved edits on the current image will be lost.</p>
         <label class="toggle-switch-row confirm-modal-switch">
           <span class="toggle-switch-label">Always replace without asking</span>
           <input type="checkbox" id="replaceAlwaysCheck" class="toggle-switch-input" />

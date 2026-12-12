@@ -15,12 +15,6 @@
 
 /* PhotoCraft integration UI */
 
-.titlebar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .pc-status-pill {
   display: inline-flex;
   align-items: center;
@@ -90,21 +84,6 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-}
-
-.pc-checkbox-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.35;
-  cursor: pointer;
-  user-select: none;
-}
-
-.pc-checkbox-row input[type="checkbox"] {
-  margin-top: 2px;
-  flex-shrink: 0;
 }
 
 .pc-port-input {
@@ -221,28 +200,11 @@
   color: var(--text-1) !important;
 }
 
-.settings-check-grid {
-  gap: 7px;
-}
-
 .settings-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: stretch;
-}
-
-.settings-models-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
-  align-items: start;
-}
-
-.settings-form-grid {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 8px;
 }
 
 .settings-field {
@@ -1002,23 +964,6 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
-.vitmatte-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.12);
-  font-size: 12px;
-  color: var(--text-0);
-}
-
-.vitmatte-notice.hidden {
-  display: none !important;
-}
-
 /* ---------- Unified Semantic Button Tokens (Dark & Light) ---------- */
 
 :root {
@@ -1330,7 +1275,7 @@ select:focus-visible {
   }
 }
 
-/* ---------- Preset Split Button & Drop-up Menu ---------- */
+/* ---------- Style Preset Button & Drop-up Menu ---------- */
 
 .preset-split {
   position: relative;
@@ -1338,15 +1283,11 @@ select:focus-visible {
   align-items: stretch;
 }
 
-.preset-split-main {
-  border-top-right-radius: 0 !important;
-  border-bottom-right-radius: 0 !important;
-  border-right: none !important;
-  padding-right: 10px !important;
-  max-width: 150px;
+.export-options-btn {
+  max-width: 148px;
 }
 
-.preset-split-main .export-preset-name {
+.export-options-btn .export-preset-name {
   display: inline-block;
   max-width: 128px;
   overflow: hidden;
@@ -1355,26 +1296,18 @@ select:focus-visible {
   vertical-align: bottom;
 }
 
-.preset-split-caret {
-  border-top-left-radius: 0 !important;
-  border-bottom-left-radius: 0 !important;
-  padding: 0 7px !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-1);
-}
-
 .preset-dropup {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 6px);
-  min-width: 185px;
+  bottom: calc(100% + 8px);
+  min-width: 180px;
   max-width: 240px;
-  background: var(--bg-1);
-  border: 1px solid var(--border-hover);
+  background: var(--surface-glass, var(--bg-1));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--hairline-strong, var(--border-hover));
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 var(--rim-highlight, rgba(255, 255, 255, 0.05));
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -1404,10 +1337,11 @@ select:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms ease;
 }
 
 .preset-dropup-item:hover {
-  background: var(--bg-2);
+  background: var(--hover-fill, var(--bg-2));
 }
 
 .preset-dropup-item.active {
@@ -1422,11 +1356,11 @@ select:focus-visible {
 
 .preset-dropup-divider {
   height: 1px;
-  background: var(--border);
+  background: var(--hairline, var(--border));
   margin: 3px 4px;
 }
 
-/* ---------- Custom Toggle Switches (Settings > PhotoCraft) ---------- */
+/* ---------- Custom Toggle Switches ---------- */
 
 .settings-switch-list {
   display: flex;
@@ -1462,10 +1396,10 @@ select:focus-visible {
   width: 34px;
   height: 19px;
   border-radius: 999px;
-  background: var(--bg-3, rgba(255, 255, 255, 0.14));
-  border: 1px solid var(--border);
+  background: var(--control-track, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--hairline-strong, var(--border));
   flex-shrink: 0;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 140ms ease, border-color 140ms ease;
 }
 
 .toggle-switch-track::after {
@@ -1477,7 +1411,7 @@ select:focus-visible {
   height: 13px;
   border-radius: 50%;
   background: var(--text-1);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background 140ms ease;
 }
 
 .toggle-switch-input:checked + .toggle-switch-track {
@@ -1494,7 +1428,7 @@ select:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-dim);
 }
 
-/* ---------- Custom ONNX Models Stacked Form (No Clipping) ---------- */
+/* ---------- Custom ONNX Models Form ---------- */
 
 .settings-form-stack {
   display: flex;
@@ -1504,8 +1438,8 @@ select:focus-visible {
 
 .settings-form-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 82px;
-  gap: 7px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 74px;
+  gap: 6px;
 }
 
 .add-model-size {
@@ -1526,7 +1460,7 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
-/* ---------- Docked / Centered 3-Tab Export Modal ---------- */
+/* ---------- Docked / Centered 2-Tab Style Modal ---------- */
 
 .export-overlay {
   position: fixed;
@@ -1543,8 +1477,6 @@ select:focus-visible {
   display: none !important;
 }
 
-/* In single-image view, dock cleanly over the left (Original) pane with a clear
-   backdrop so the right-hand Result canvas remains 100% visible for live preview! */
 .export-overlay.docked-left {
   background: transparent;
   justify-content: flex-start;
@@ -1558,7 +1490,7 @@ select:focus-visible {
   width: min(560px, calc(50vw - 20px));
   min-width: 470px;
   max-width: calc(100vw - 32px);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--border-hover);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.46), 0 0 0 1px var(--hairline-strong, var(--border-hover)), inset 0 1px 0 var(--rim-highlight, rgba(255, 255, 255, 0.06));
 }
 
 @media (max-width: 960px) {
@@ -1603,51 +1535,6 @@ select:focus-visible {
 .settings-card .theme-toggle:not(.compact-toggle) .theme-option {
   flex: 1 1 0;
   text-align: center;
-}
-
-/* Proportional Scaling controls in Export > Output */
-.scale-preset-bar .theme-option {
-  padding: 4px 2px;
-  font-size: 11px;
-}
-
-.scale-dims-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.scale-dim-field {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.scale-dim-field .text-input {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 7px;
-  font-size: 12px;
-}
-
-.scale-lock-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-  flex-shrink: 0;
-  opacity: 0.85;
-}
-
-.scale-px-unit {
-  font-size: 11.5px;
-  flex-shrink: 0;
 }
 
 .bg-mode-bar {
@@ -1719,8 +1606,8 @@ select:focus-visible {
 .refine-cta-btn:disabled {
   background: var(--bg-2);
   color: var(--text-2);
-  border-color: var(--border);
-  opacity: 0.45;
+  border-color: var(--hairline, var(--border));
+  opacity: 0.42;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
@@ -1736,32 +1623,18 @@ select:focus-visible {
 .btn-attention:disabled:hover {
   background: var(--bg-2);
   color: var(--text-2);
-  border-color: var(--border);
+  border-color: var(--hairline, var(--border));
   transform: none;
 }
 
 .btn-primary:disabled {
   background: var(--bg-3);
   color: var(--text-2);
-  border-color: var(--border);
-  opacity: 0.5;
+  border-color: var(--hairline, var(--border));
+  opacity: 0.48;
   cursor: not-allowed;
   transform: none;
-}
-
-.zoom-btn:disabled {
-  opacity: 0.36;
-  cursor: not-allowed;
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text-2);
-  transform: none;
-}
-
-.zoom-btn:disabled:hover {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text-2);
+  box-shadow: none;
 }
 
 /* ---------- Compact Settings Switch Card & Replace Confirmation Modal ---------- */
@@ -1986,3 +1859,430 @@ select:focus-visible {
   border-color: rgba(15, 23, 42, 0.2);
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.22);
 }
+
+/* ==========================================================================
+   v2.7.2 — 2026 Desktop UI Polish & 4-Tab Settings Layout
+   ========================================================================== */
+
+:root {
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --rim-highlight: rgba(255, 255, 255, 0.055);
+  --hover-fill: rgba(255, 255, 255, 0.075);
+  --active-fill: rgba(108, 140, 255, 0.16);
+  --active-border: rgba(108, 140, 255, 0.34);
+  --control-track: rgba(0, 0, 0, 0.32);
+  --surface-glass: color-mix(in srgb, var(--bg-1) 88%, transparent);
+  --pill-surface: color-mix(in srgb, var(--bg-2) 86%, var(--bg-1));
+  --ease-ui: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="light"] {
+  --hairline: rgba(15, 23, 42, 0.09);
+  --hairline-strong: rgba(15, 23, 42, 0.16);
+  --rim-highlight: rgba(255, 255, 255, 0.8);
+  --hover-fill: rgba(15, 23, 42, 0.055);
+  --active-fill: rgba(79, 111, 224, 0.13);
+  --active-border: rgba(79, 111, 224, 0.3);
+  --control-track: rgba(15, 23, 42, 0.065);
+  --surface-glass: rgba(255, 255, 255, 0.9);
+  --pill-surface: rgba(241, 243, 247, 0.92);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --hairline: rgba(15, 23, 42, 0.09);
+    --hairline-strong: rgba(15, 23, 42, 0.16);
+    --rim-highlight: rgba(255, 255, 255, 0.8);
+    --hover-fill: rgba(15, 23, 42, 0.055);
+    --active-fill: rgba(79, 111, 224, 0.13);
+    --active-border: rgba(79, 111, 224, 0.3);
+    --control-track: rgba(15, 23, 42, 0.065);
+    --surface-glass: rgba(255, 255, 255, 0.9);
+    --pill-surface: rgba(241, 243, 247, 0.92);
+  }
+}
+
+/* Hairline topbar, canvas frames, and softer checkerboard */
+.app-topbar {
+  border-bottom-color: var(--hairline);
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.pane-head {
+  padding: 0 2px;
+}
+
+.pane-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  opacity: 0.82;
+}
+
+.pane-frame {
+  border-color: var(--hairline);
+  box-shadow: inset 0 1px 0 var(--rim-highlight);
+}
+
+.checkerboard {
+  background-image:
+    linear-gradient(45deg, rgba(128, 134, 150, 0.095) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 134, 150, 0.095) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 134, 150, 0.095) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 134, 150, 0.095) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+:root[data-theme="light"] .checkerboard {
+  background-image:
+    linear-gradient(45deg, rgba(15, 23, 42, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(15, 23, 42, 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(15, 23, 42, 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(15, 23, 42, 0.06) 75%);
+}
+
+/* Zero "box-inside-a-box" footer pills — exact 36px baseline alignment */
+.workspace-footer {
+  align-items: center;
+  min-height: 36px;
+}
+
+.workspace-footer > .footer-left > #removeBgBtn,
+.workspace-footer > .footer-left > #cancelBtn,
+.workspace-footer > .footer-right > #pcApplyMaskBtn,
+.workspace-footer > .footer-right > #pcApplyCutoutBtn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 140ms var(--ease-ui), border-color 140ms var(--ease-ui), color 140ms var(--ease-ui), transform 110ms var(--ease-ui), box-shadow 140ms var(--ease-ui);
+}
+
+#removeBgBtn.btn-secondary {
+  background: var(--pill-surface);
+  border-color: var(--hairline-strong);
+  color: var(--text-0);
+  box-shadow: inset 0 1px 0 var(--rim-highlight);
+}
+
+#removeBgBtn.btn-secondary:hover:not(:disabled) {
+  background: var(--hover-fill);
+  border-color: var(--hairline-strong);
+}
+
+.footer-group {
+  height: 36px;
+  padding: 3px 4px 3px 9px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--pill-surface);
+  border: 1px solid var(--hairline);
+  box-shadow: inset 0 1px 0 var(--rim-highlight);
+}
+
+.footer-group-label {
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  color: var(--text-2);
+  margin-right: 4px;
+  opacity: 0.8;
+}
+
+.footer-group-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--hairline-strong);
+  margin: 0 3px;
+}
+
+/* Borderless ghost controls inside Edit & Export pills */
+.footer-group .btn-ghost {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-1);
+  box-shadow: none;
+  transition: background 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), transform 110ms var(--ease-ui);
+}
+
+.footer-group .btn-ghost:hover:not(:disabled) {
+  background: var(--hover-fill);
+  border-color: transparent;
+  color: var(--text-0);
+}
+
+.footer-group .btn-ghost.active,
+.footer-group .btn-ghost.active-tool,
+.footer-group .btn-ghost.has-style,
+.footer-group #touchupBtn.active-tool,
+.footer-group #eraseBtn.active-tool {
+  background: var(--active-fill);
+  border-color: var(--active-border);
+  color: var(--accent);
+}
+
+.footer-group .btn-ghost:disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+  opacity: 0.34;
+}
+
+.footer-group .btn-ghost:disabled:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.footer-group .btn-icon-footer {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.footer-group .btn-primary {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.footer-group .btn-primary:disabled {
+  background: var(--hover-fill);
+  border-color: transparent;
+  color: var(--text-2);
+  opacity: 0.4;
+}
+
+/* Keep the single-row footer comfortably inside 1180px even with a 15-char Style preset + PhotoCraft Apply buttons */
+.footer-right:has(#pcApplyCutoutBtn:not(.hidden)) .copy-btn-extra {
+  display: none;
+}
+
+/* Sleek glass paint dock bars (Refine Cutout & Erase Object) */
+.touchup-bar.refine-bar {
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 11px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--rim-highlight);
+}
+
+.touchup-bar.refine-bar .bar-divider {
+  background: var(--hairline-strong);
+}
+
+/* Glass modals, cards, and pill tab bars */
+.settings-panel {
+  border-radius: 16px;
+  background: var(--surface-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--rim-highlight);
+}
+
+.settings-header {
+  border-bottom-color: var(--hairline);
+}
+
+.settings-card {
+  border-radius: 12px;
+  border-color: var(--hairline);
+  background: color-mix(in srgb, var(--bg-2) 82%, transparent);
+  box-shadow: inset 0 1px 0 var(--rim-highlight);
+}
+
+.settings-action-row {
+  border-top-color: var(--hairline);
+}
+
+.settings-tabs {
+  background: var(--control-track);
+  border-color: var(--hairline);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.settings-tab {
+  border-radius: 6px;
+  transition: background 140ms var(--ease-ui), color 140ms var(--ease-ui), box-shadow 140ms var(--ease-ui);
+}
+
+.settings-tab.active {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Modern recessed segmented controls with floating active pill */
+.theme-toggle {
+  background: var(--control-track);
+  border-color: var(--hairline);
+  border-radius: 9px;
+  padding: 3px;
+}
+
+.theme-option {
+  border-radius: 6px;
+  transition: background 140ms var(--ease-ui), color 140ms var(--ease-ui), box-shadow 140ms var(--ease-ui);
+}
+
+.theme-option.active {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Sleek 2026 range sliders with accent fill (--slider-pct updated in JS) */
+input[type="range"].edge-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--slider-pct, 0%),
+    var(--control-track) var(--slider-pct, 0%),
+    var(--control-track) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].edge-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms var(--ease-ui), box-shadow 120ms var(--ease-ui);
+}
+
+input[type="range"].edge-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 4px var(--accent-dim), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+input[type="range"].edge-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms var(--ease-ui), box-shadow 120ms var(--ease-ui);
+}
+
+/* Hover Reset Zoom glass pill & floating tooltip glass */
+.zoom-reset-overlay {
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: var(--hairline-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 var(--rim-highlight);
+}
+
+.ui-tooltip {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Tactile press & keyboard-only focus rings */
+.btn:active:not(:disabled),
+.theme-option:active:not(:disabled),
+.settings-tab:active {
+  transform: scale(0.98);
+}
+
+.btn:focus,
+.settings-tab:focus,
+.theme-option:focus,
+.titlebar-btn:focus,
+.pc-status-pill:focus {
+  outline: none;
+}
+
+.btn:focus-visible,
+.settings-tab:focus-visible,
+.theme-option:focus-visible,
+.titlebar-btn:focus-visible,
+.pc-status-pill:focus-visible,
+.shadow-angle-dial:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .theme-option,
+  .settings-tab,
+  .toggle-switch-track,
+  .toggle-switch-track::after,
+  .preset-dropup-item {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ---------- 4-Tab Settings: System & About layout ---------- */
+
+.settings-system-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.custom-onnx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.custom-onnx-form.hidden {
+  display: none !important;
+}
+
+.custom-onnx-file-row {
+  justify-content: space-between;
+}
+
+.custom-onnx-file-row .bg-image-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.about-version-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--control-track);
+  border: 1px solid var(--hairline);
+  color: var(--text-1);
+}
+
+.style-presets-bar {
+  border-color: var(--hairline);
+  background: color-mix(in srgb, var(--bg-2) 72%, transparent);
+}
+
