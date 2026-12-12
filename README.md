@@ -9,11 +9,12 @@ On first launch, a guided setup screen recommends a default model for your hardw
 
 ## What's different from upstream
 
-- **Guided setup and plug-in install:** Recommends a model based on your GPU and RAM, detects missing PhotoCraft plug-ins, and installs or updates them from inside the app.
-- **PhotoCraft integration (optional):** Adds Mask, Cutout Layer, and Open in Editor actions under PhotoCraft's Filter › Plug-ins menu. Layers sent from PhotoCraft show a linked header so you can apply the result back directly.
-- **Refine Cutout:** Paint Keep or Drop hints across the Original and Result frames and re-run AI edge detection on just that area instead of starting over.
-- **Portable-only layout:** Internal settings, models, cache, and logs stay inside `data/` next to the app. The app never writes outside its folder unless you explicitly export a file or install PhotoCraft plug-ins.
-- **Tabbed Settings and docked Export dialog:** Settings are split into four tabs. The Export dialog docks over the Original pane with top-anchored tabs so you can see live changes on the Result pane.
+- **Guided first-launch setup:** Recommends a default model from your GPU and RAM, detects PhotoCraft (or lets you point to `photocraft.exe`), checks for missing or outdated menu plug-ins, and installs them from inside the app.
+- **PhotoCraft integration (optional):** Adds Mask, Cutout Layer, and Open in Editor actions under PhotoCraft's Filter › Plug-ins menu. Layers sent from PhotoCraft show a linked header so you can apply results back directly, and plug-ins can be installed, updated, or uninstalled cleanly from Settings › PhotoCraft.
+- **Dual-pane Refine Cutout:** Paint Keep hints on Original and Drop hints on Result (with right-click for the opposite mode and middle-click drag to pan) and re-evaluate just that area locally using either the Standard engine or optional ViTMatte-Small.
+- **Single-image editor workflow:** Removes multi-image batch mode in favor of a single-image workspace with grouped Edit and Export footer controls, center-divider zoom/compare/flip/rotate tools, unified Object Eraser output in the Result pane, and a confirmation prompt when dragging or pasting over an open image.
+- **Strict portable containment:** Portable-only packages with no installer. All internal settings, models, WebView cache, and logs stay inside `data/` next to the app, and nothing is written outside its folder unless you explicitly export a file or install PhotoCraft plug-ins.
+- **Tabbed Settings and docked Export dialog:** Settings are split into four stationary tabs (PhotoCraft, Models, Performance, General). The Export dialog docks over the Original pane with proportional scaling, saved presets, and explicit cancel/apply buttons so you can see live changes on the Result pane.
 
 ## Download and run
 
@@ -26,7 +27,7 @@ Grab a portable package from [Releases](https://github.com/Avelgene/photocraft-c
 | macOS (Apple Silicon) | `PhotoCraft-Cutout_*_aarch64_macos-portable.zip` | All four cutout models (Object Eraser is an optional download). Extract and open `PhotoCraft Cutout.app`. Intel Macs are not supported. | Untested (please report issues) |
 | Linux (`x86_64`) | `PhotoCraft.Cutout_*_amd64.AppImage` | All four cutout models (Object Eraser is an optional download). Run `chmod +x PhotoCraft.Cutout_*.AppImage` and launch it. | Untested (please report issues) |
 
-Settings, downloaded models, custom `.onnx` files, themes, cache, and logs are saved in a `data/` folder beside the executable (or beside the `.app` / `.AppImage`).
+Settings, downloaded models, custom `.onnx` files, themes, WebView cache, and logs are saved inside `data/` beside the executable (or beside the `.app` / `.AppImage`). If the app folder is read-only, the app displays an error instead of writing to system temp directories.
 
 > [!NOTE]
 > Release binaries are not code-signed or Apple-notarized, so Windows SmartScreen or macOS Gatekeeper may show a security warning on first launch.
@@ -54,20 +55,20 @@ You do not need PhotoCraft to use PhotoCraft Cutout. If you do use [PhotoCraft](
 ### Guided setup
 
 1. Open Quick setup on first launch (or go to Settings › PhotoCraft). Standard install folders are checked automatically; if PhotoCraft isn't found, click **Choose photocraft.exe…** to pick it.
-2. Click **Install Plug-ins** (or **Update Plug-ins**). The app checks both disk and PhotoCraft's live plug-in list, flags missing plug-ins in the titlebar and home screen, and registers them when PhotoCraft is connected. You can also use **Save to folder…** in Settings › PhotoCraft and point PhotoCraft's Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory, or click **Uninstall** to remove our `.wasm` files and unregister them from PhotoCraft.
+2. Click **Install Plug-ins** (or **Update Plug-ins**). The app checks both disk and PhotoCraft's live plug-in list, flags missing plug-ins in the titlebar and home screen, and registers them when PhotoCraft is connected. You can also use **Save to Folder…** in Settings › PhotoCraft and point PhotoCraft's Edit › Preferences › Plug-ins › Additional Plug-ins Folder to that directory, or click **Uninstall** to remove our `.wasm` files and unregister them from PhotoCraft.
 3. Click **Launch PhotoCraft** to start it with the local HMAC-SHA256 loopback bridge enabled, then run an action under Filter › Plug-ins (or use Pull Active Layer, Quick Mask, or Quick Cutout from the home screen):
 
 | Menu action | What it does |
 | --- | --- |
 | Cutout: Mask | Removes the background on the active layer and applies a non-destructive layer mask. |
 | Cutout: Cutout Layer | Adds a new transparent cutout layer above the active layer. |
-| Cutout: Open in Editor | Sends the active layer to PhotoCraft Cutout (showing the document and layer name at the top, with an Unlink option) so you can switch models, refine edges, or erase objects before clicking Apply as Mask or Apply as Cutout. |
+| Cutout: Open in Editor | Sends the active layer to PhotoCraft Cutout (showing the document and layer name at the top, with an Unlink option) so you can switch models, refine edges, or erase objects before clicking Apply as Mask or Apply as Cutout (or Apply as Layer after Object Eraser). |
 
-Closing the window exits the app by default. If you want the menu plug-ins to stay ready in the background, pick **Keep in tray** during Quick setup or in Settings › PhotoCraft.
+Closing the window exits the app by default. If you want the menu plug-ins to stay ready in the background, pick **Keep in Tray** during Quick setup or in Settings › PhotoCraft.
 
 ## Other editor tools
 
-- **Object Eraser (LaMa):** Paint over unwanted objects on the Original image and click **Erase It** to fill them in locally into the Result pane, where you can compare, copy, export, or run Remove Background next.
+- **Object Eraser (LaMa):** Paint over unwanted objects on the Original image and click **Erase It** to fill them in locally into the Result pane, where you can compare, copy, export, undo back to a prior cutout, or run Remove Background next.
 - **Export dialog:** Set output format (PNG, JPG, WebP), proportional scaling (`25%` to `200%` or linked pixel dimensions), filename patterns (`{name}`), auto-crop, saved presets (also switchable from the footer preset menu), backgrounds (transparent, solid color, gradient, image, or blurred original), and edge/color adjustments (softness, shrink/grow, defringe, drop shadow, outline, brightness/contrast/saturation). Flip and rotate controls sit on the center divider next to zoom and compare.
 - **Drag and paste:** Drop or paste an image anywhere in the window. If an image is already loaded, the app asks before replacing it (you can enable "Always replace without asking" in the prompt or in Settings › General).
 - **Performance and themes:** Optional GPU acceleration (DirectML on Windows, experimental WebGPU on Linux), low-memory mode, processing resolution controls, and Dark, Light, System, or custom `.cutouttheme` themes.
@@ -92,7 +93,7 @@ Downloaded on demand from upstream Hugging Face or GitHub sources into `data/mod
 
 ### Custom `.onnx` models
 
-In Settings › Models, click **Choose .onnx…**, enter a name and description, pick the architecture style and square input size, and click **Add model**:
+In Settings › Models, click **Choose .onnx…**, enter a name and description, pick the architecture style and square input size, and click **Add Model**:
 
 | Style | Typical input size | Examples |
 | --- | --- | --- |
