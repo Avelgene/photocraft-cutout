@@ -12,6 +12,7 @@ models and libraries below, each under its own license.
 | Best | `model.onnx` | BiRefNet_lite (Zheng et al.), ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet_lite-ONNX |
 | Best+ | `model_fp16.onnx` | BiRefNet (Zheng et al.), fp16 ONNX export by onnx-community | MIT | https://huggingface.co/onnx-community/BiRefNet-ONNX |
 | Object eraser *(Windows Full only; on-demand elsewhere)* | `lama_fp32.onnx` | LaMa, Large Mask Inpainting (Suvorov et al.), ONNX export by Carve | Apache-2.0 | https://github.com/advimman/lama and https://huggingface.co/Carve/LaMa-ONNX |
+| Video Tracker *(on-demand)* | `sam2.1-tiny/*.onnx` | SAM 2.1 Hiera-Tiny (Meta AI), ONNX video pipeline export by square-zero-labs | Apache-2.0 | https://github.com/facebookresearch/sam2 and https://huggingface.co/square-zero-labs/sam2.1-tiny-video-onnx |
 
 ## Notes
 
@@ -40,6 +41,8 @@ models and libraries below, each under its own license.
 | ONNX Runtime (via the `ort` crate) | MIT (see `LICENSES/MIT-ONNXRuntime.txt`) |
 | DirectML (Microsoft), used for GPU acceleration on Windows | Distributed by Microsoft under its own terms (see `LICENSES/DirectML/` in Windows packages and https://github.com/microsoft/DirectML) |
 | Dawn (Google), shipped as `libwebgpu_dawn.so` for experimental GPU acceleration on Linux | BSD-3-Clause (see `LICENSES/BSD-3-Clause-Dawn.txt` and https://dawn.googlesource.com/dawn/+/refs/heads/main/LICENSE) |
+| `webp-animation` / `libwebp` (animated transparent WebP encoding) | MIT or Apache-2.0 (`webp-animation`) / BSD-3-Clause (`libwebp`) |
+| `mp4box` (MP4 demuxing for WebView WebCodecs video decoding) | BSD-3-Clause |
 | `ureq` (used for update checks and user-requested model downloads) | MIT or Apache-2.0 |
 | `windows` crate (Microsoft), used to detect graphics cards | MIT or Apache-2.0 |
 | `image` crate | MIT or Apache-2.0 |

@@ -326,7 +326,6 @@
                   <span class="settings-section-title">Models</span>
                   <select id="modelSelect" class="model-select model-select-compact" aria-label="Active cutout model"></select>
                 </div>
-                <span id="modelsHwHint" class="settings-hint-inline models-hw-sub"></span>
                 <div id="modelDownloadList" class="model-catalog-list"></div>
               </div>
 
@@ -360,37 +359,46 @@
 
             <div class="settings-card-stack">
               <div class="settings-card">
-                <span class="settings-section-title">GPU Acceleration</span>
+                <div class="settings-card-head">
+                  <span class="settings-section-title">GPU Acceleration</span>
+                  <span id="gpuStatusBadge" class="settings-hw-pill"></span>
+                </div>
                 <div class="theme-toggle" id="gpuToggle">
                   <button class="theme-option" data-gpu="auto">Auto</button>
                   <button class="theme-option" data-gpu="on">On</button>
                   <button class="theme-option" data-gpu="off">Off</button>
                 </div>
-                <p class="settings-hint" id="gpuStatusText"></p>
-                <p class="settings-hint">Auto uses dedicated GPUs and falls back to CPU.</p>
+                <p class="settings-hint hidden" id="gpuStatusText"></p>
                 <p id="gpuExperimentalNote" class="settings-hint hidden">Linux WebGPU is experimental (needs Vulkan).</p>
               </div>
               <div class="settings-card">
-                <span class="settings-section-title">Memory &amp; Resolution</span>
+                <div class="settings-card-head">
+                  <span class="settings-section-title">Memory &amp; Resolution</span>
+                  <span id="ramStatusBadge" class="settings-hw-pill tabular"></span>
+                </div>
                 <div class="settings-field">
-                  <span class="settings-label">Low-memory mode</span>
+                  <div class="settings-label-row">
+                    <span class="settings-label">Low-memory mode</span>
+                    <span class="settings-value-inline" id="lowMemStatusText"></span>
+                  </div>
                   <div class="theme-toggle" id="lowMemToggle">
                     <button class="theme-option" data-lowmem="auto">Auto</button>
                     <button class="theme-option" data-lowmem="on">On</button>
                     <button class="theme-option" data-lowmem="off">Off</button>
                   </div>
-                  <p class="settings-hint" id="lowMemStatusText"></p>
                 </div>
                 <div class="settings-field">
-                  <span class="settings-label">Processing resolution</span>
+                  <div class="settings-label-row">
+                    <span class="settings-label">Processing resolution</span>
+                    <span class="settings-value-inline tabular" id="resStatusText"></span>
+                  </div>
                   <div class="theme-toggle" id="resToggle">
                     <button class="theme-option" data-res="auto">Auto</button>
                     <button class="theme-option" data-res="full">Full</button>
                     <button class="theme-option" data-res="reduced">Reduced</button>
                   </div>
-                  <p class="settings-hint" id="resStatusText"></p>
                 </div>
-                <p class="settings-hint">Auto enables below ~10 GB RAM (frees idle models, 75% resolution).</p>
+                <p class="settings-hint">Auto enables below 10 GB RAM.</p>
               </div>
             </div>
           </div>
@@ -444,10 +452,10 @@
               <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
-          <p class="dropzone-title">Drop an image here</p>
-          <p class="dropzone-subtitle">PNG, JPG, WebP, BMP, TIFF, GIF &middot; <kbd class="kbd">Ctrl+V</kbd> to paste</p>
+          <p class="dropzone-title">Drop an image or MP4 clip here</p>
+          <p class="dropzone-subtitle">PNG, JPG, WebP, MP4 &middot; <kbd class="kbd">Ctrl+V</kbd> to paste</p>
           <div class="dropzone-actions">
-            <button id="browseBtn" class="btn btn-primary">Open Image</button>
+            <button id="browseBtn" class="btn btn-primary">Open File</button>
           </div>
           <div class="pc-drop-bar">
             <div class="pc-drop-head">
@@ -464,10 +472,10 @@
             </div>
           </div>
         </div>
-        <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp" hidden />
+        <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm" hidden />
       </section>
 
-      <!-- Workspace (populated once a single image is loaded) -->
+      <!-- Workspace (populated once an image or video clip is loaded) -->
       <section id="workspace" class="workspace hidden">
         <div class="canvas-row">
           <div class="canvas-pane">
@@ -477,6 +485,9 @@
             </div>
             <div class="pane-frame zoomable" id="originalFrame">
               <img id="originalImg" alt="Original image" draggable="false" />
+              <video id="originalVideo" class="original-video hidden" playsinline muted preload="auto"></video>
+              <img id="videoMaskOverlay" class="video-mask-overlay hidden" alt="" draggable="false" />
+              <canvas id="videoPointsCanvas" class="touchup-canvas video-points-canvas hidden"></canvas>
               <canvas id="eraseCanvas" class="touchup-canvas hidden"></canvas>
               <canvas id="refineCanvas" class="touchup-canvas hidden"></canvas>
               <button id="originalZoomResetBtn" type="button" class="zoom-reset-overlay hidden" aria-label="Reset zoom">100% &middot; Reset</button>
@@ -498,6 +509,73 @@
                 <div class="spinner"></div>
                 <p id="processingLabel">Removing background&hellip;</p>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Video Subject & Animated WebP dock (shown in video mode only) -->
+        <div id="videoBar" class="video-bar hidden">
+          <div class="video-bar-row video-bar-timeline">
+            <button id="videoPlayBtn" type="button" class="btn btn-ghost btn-icon-sm" data-tip="Play / Pause (Space)" aria-label="Play or pause">
+              <svg id="videoPlayIcon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <svg id="videoPauseIcon" class="hidden" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <span id="videoTimeText" class="video-time tabular">0.0s / 0.0s</span>
+            <div class="video-scrub-wrap">
+              <div class="video-trim-track">
+                <div id="videoTrimRange" class="video-trim-range"></div>
+              </div>
+              <input id="videoScrubSlider" type="range" class="video-scrub-slider" min="0" max="1" step="0.01" value="0" aria-label="Scrub video frame" />
+            </div>
+            <div class="video-trim-actions">
+              <button id="videoSetInBtn" type="button" class="btn btn-ghost btn-small tabular" data-tip="Set clip start here">In <span id="videoInVal">0.0s</span></button>
+              <button id="videoSetOutBtn" type="button" class="btn btn-ghost btn-small tabular" data-tip="Set clip end here">Out <span id="videoOutVal">0.0s</span></button>
+              <button id="videoResetTrimBtn" type="button" class="btn btn-ghost btn-small hidden">Reset</button>
+            </div>
+          </div>
+
+          <div class="video-bar-row video-bar-controls">
+            <div class="video-subject-zone">
+              <div class="refine-legend" data-tip="Left-click keeps · Right-click excludes">
+                <span class="refine-legend-chip chip-keep"><span class="mode-dot mode-dot-keep"></span>Keep</span>
+                <span class="refine-legend-chip chip-drop"><span class="mode-dot mode-dot-drop"></span>Exclude</span>
+              </div>
+              <button id="videoClearPointsBtn" type="button" class="btn btn-ghost btn-small" disabled>Clear</button>
+              <button id="videoDownloadModelBtn" type="button" class="btn btn-attention btn-small hidden">Download SAM 2.1 (~181 MB)</button>
+            </div>
+
+            <div class="video-output-zone">
+              <label class="video-ctrl">
+                <span>FPS</span>
+                <select id="videoFpsSelect" class="model-select video-select" aria-label="Output frames per second">
+                  <option value="12">12</option>
+                  <option value="15" selected>15</option>
+                  <option value="24">24</option>
+                  <option value="0">Source</option>
+                </select>
+              </label>
+              <label class="video-ctrl">
+                <span>Max</span>
+                <select id="videoMaxSizeSelect" class="model-select video-select" aria-label="Max output dimension">
+                  <option value="512">512px</option>
+                  <option value="720" selected>720px</option>
+                  <option value="1080">1080px</option>
+                  <option value="0">Source</option>
+                </select>
+              </label>
+              <label class="video-ctrl video-ctrl-quality">
+                <span>Quality</span>
+                <input id="videoQualitySlider" type="range" class="edge-slider video-quality-slider" min="50" max="100" step="1" value="85" aria-label="WebP quality" />
+                <span id="videoQualityVal" class="size-val tabular">85%</span>
+              </label>
+              <label class="video-check-pill">
+                <input id="videoLoopCheck" type="checkbox" checked />
+                <span>Loop</span>
+              </label>
+              <label class="video-check-pill">
+                <input id="videoAutoCropCheck" type="checkbox" checked />
+                <span>Auto-crop</span>
+              </label>
             </div>
           </div>
         </div>

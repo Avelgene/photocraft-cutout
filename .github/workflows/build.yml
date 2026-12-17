@@ -50,25 +50,12 @@ jobs:
           - name: Windows
             os: windows-latest
             artifact: "portable/*.zip"
-          - name: macOS (Apple Silicon)
-            os: macos-latest
-            artifact: "portable/*.zip"
-          - name: Linux
-            os: ubuntu-24.04
-            artifact: "src-tauri/target/release/bundle/appimage/*.AppImage"
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - uses: actions/setup-node@v4
         with:
@@ -174,12 +161,12 @@ jobs:
         shell: bash
         run: mkdir -p src-tauri/target/release/build/examples src-tauri/target/release/build/deps
 
-      # ---- Windows portable build ----
+      # ---- Windows portable build (Full only on v3-video-win test branch) ----
       - name: Build the app (Windows)
         if: matrix.os == 'windows-latest'
         run: npm run tauri build -- --no-bundle
 
-      - name: Package portable ZIPs (Windows)
+      - name: Package portable Full ZIP (Windows)
         id: portable_win
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -217,15 +204,6 @@ jobs:
               "",
               "Requires the Microsoft WebView2 runtime (preinstalled on Windows 11 and most Windows 10 PCs).",
               "",
-              "PhotoCraft Setup (Optional):",
-              "1. Open Settings > PhotoCraft and click 'Choose photocraft.exe...' to select your PhotoCraft executable.",
-              "2. Click 'Launch PhotoCraft' to start PhotoCraft with the local control bridge enabled.",
-              "3. Click 'Install Menu Plug-ins (.wasm)' to register Cutout: Mask, Cutout: Cutout Layer, and Cutout: Open in Editor.",
-              "",
-              "IMPORTANT: The PhotoCraft .wasm menu plug-ins require this build of PhotoCraft Cutout",
-              "(https://github.com/Avelgene/photocraft-cutout) running in the background or system tray.",
-              "They cannot run on their own or with upstream Cutout.",
-              "",
               "https://github.com/Avelgene/photocraft-cutout"
             )
             return $dir
@@ -234,13 +212,11 @@ jobs:
           $fullModels = @('u2netp.onnx', 'isnet-general-use.onnx', 'model.onnx', 'model_fp16.onnx')
           if (Test-Path "models/lama_fp32.onnx") { $fullModels += 'lama_fp32.onnx' }
           $fullDir = New-PortableFolder 'full' $fullModels
-          $liteDir = New-PortableFolder 'lite' @('u2netp.onnx')
 
           Compress-Archive -Path $fullDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable.zip" -CompressionLevel Optimal
-          Compress-Archive -Path $liteDir -DestinationPath "$out/PhotoCraft-Cutout_${version}_x64_portable-lite.zip" -CompressionLevel Optimal
           Get-ChildItem "$out/*.zip" | Format-Table Name, Length
 
-      - name: Attach Windows portable ZIPs to draft release
+      - name: Attach Windows portable Full ZIP to draft release
         if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:

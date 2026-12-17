@@ -292,6 +292,10 @@ fn touch() {
     }
 }
 
+pub(crate) fn touch_activity() {
+    touch();
+}
+
 /// Drops every loaded model, which frees the memory they use.
 pub fn unload_all() {
     if let Some(sessions) = SESSIONS.get() {
@@ -299,6 +303,7 @@ pub fn unload_all() {
             sessions.clear();
         }
     }
+    crate::video::unload_sessions();
 }
 
 /// Called every few seconds by a background thread: frees the loaded model
@@ -474,6 +479,7 @@ pub fn set_gpu_mode(mode: &str) {
             sessions.clear();
         }
     }
+    crate::video::unload_sessions();
     if let Ok(mut failed) = gpu_failed_set().lock() {
         failed.clear();
     }
@@ -611,6 +617,28 @@ fn create_session(model_path: &Path, allow_gpu: bool) -> Result<(Session, &'stat
 
     let session = try_build_session(model_path, None)?;
     Ok((session, "CPU"))
+}
+
+/// Builds an ONNX Runtime session using the app's configured GPU/CPU plan
+/// and per-file fallback blacklist. Used by the SAM 2.1 video tracker.
+pub(crate) fn create_session_for(
+    model_path: &Path,
+    allow_gpu: bool,
+) -> Result<(Session, &'static str), AppError> {
+    create_session(model_path, allow_gpu)
+}
+
+/// Marks a model file as failed on GPU so future builds use CPU directly.
+pub(crate) fn mark_gpu_failed_for(model_path: &Path, reason: &str) {
+    set_gpu_error(reason.to_string());
+    mark_gpu_failed(model_path);
+}
+
+/// Records the most recent backend for the Settings GPU readout.
+pub(crate) fn record_backend(backend: &'static str) {
+    if let Ok(mut last) = LAST_BACKEND.lock() {
+        *last = Some(backend);
+    }
 }
 
 fn with_session<T>(

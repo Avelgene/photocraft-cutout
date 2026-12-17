@@ -10,6 +10,7 @@ mod portable;
 mod priority;
 mod refiner;
 mod themes;
+mod video;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1409,7 +1410,15 @@ pub fn run() {
             photocraft::photocraft_uninstall_plugins,
             photocraft::photocraft_pull_layer,
             photocraft::photocraft_apply_result,
-            photocraft::photocraft_quick_remove
+            photocraft::photocraft_quick_remove,
+            video::load_video_file,
+            video::video_preview_mask,
+            video::video_track_begin,
+            video::video_track_push_frame,
+            video::video_track_run,
+            video::video_track_cancel,
+            video::export_video_webp,
+            video::clear_video_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -2286,3 +2286,234 @@ input[type="range"].edge-slider::-moz-range-thumb {
   background: color-mix(in srgb, var(--bg-2) 72%, transparent);
 }
 
+/* ---------- Settings > System: Option A inline hardware readouts ---------- */
+
+.settings-card-head:has(.settings-hw-pill) {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.settings-card-head:has(.settings-hw-pill) .settings-section-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.settings-hw-pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-1);
+  background: var(--control-track);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 2px 8px;
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.settings-hw-pill:empty {
+  display: none;
+}
+
+.settings-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settings-value-inline {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+/* ---------- Video Mode (MP4 -> Single-Subject Animated WebP) ---------- */
+
+.original-video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.video-mask-overlay {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+
+.video-points-canvas {
+  cursor: crosshair;
+  z-index: 3;
+}
+
+.video-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-glass);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: inset 0 1px 0 var(--rim-highlight), 0 6px 20px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.video-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.video-bar-controls {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.video-time {
+  font-size: 11.5px;
+  color: var(--text-1);
+  min-width: 78px;
+  white-space: nowrap;
+}
+
+.video-scrub-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 140px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.video-trim-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--control-track);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.video-trim-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0%;
+  width: 100%;
+  background: color-mix(in srgb, var(--accent) 48%, transparent);
+  border-radius: 999px;
+}
+
+.video-scrub-slider {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.video-scrub-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  background: transparent;
+}
+
+.video-scrub-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.video-trim-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.video-subject-zone,
+.video-output-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.video-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.video-select {
+  height: 26px;
+  padding: 0 22px 0 7px;
+  font-size: 11.5px;
+  min-width: 68px;
+}
+
+.video-quality-slider {
+  width: 68px !important;
+}
+
+.video-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--text-1);
+  background: var(--control-track);
+  border: 1px solid var(--hairline);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.video-check-pill input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+/* Video mode: standalone only (hide still-only Edit tools, Copy, and PhotoCraft apply buttons) */
+#workspace.video-mode #eraseBtn,
+#workspace.video-mode #touchupBtn,
+#workspace.video-mode .preset-split,
+#workspace.video-mode #flipHBtn,
+#workspace.video-mode #flipVBtn,
+#workspace.video-mode .footer-edit-group .footer-group-sep,
+#workspace.video-mode #copyBtn,
+#workspace.video-mode #pcApplyMaskBtn,
+#workspace.video-mode #pcApplyCutoutBtn {
+  display: none !important;
+}
+
+body.video-active #pcEditContext {
+  display: none !important;
+}
+
+
