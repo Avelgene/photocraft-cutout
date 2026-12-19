@@ -7,17 +7,25 @@
 //! auto-crop across all frames, and native `libwebp` animated RGBA WebP output.
 
 use std::collections::{HashMap, VecDeque};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use image::{imageops::FilterType, DynamicImage, GenericImageView, ImageBuffer, RgbImage, Rgba, RgbaImage};
+use image::codecs::gif::GifDecoder;
+use image::{
+    imageops::FilterType, AnimationDecoder, DynamicImage, GenericImageView, ImageBuffer, RgbImage,
+    Rgba, RgbaImage,
+};
 use ort::session::Session;
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
-use webp_animation::{AnimParams, Encoder, EncoderOptions, EncodingConfig, EncodingType, LossyEncodingConfig};
+use webp_animation::{
+    AnimParams, Decoder as WebpAnimDecoder, Encoder, EncoderOptions, EncodingConfig, EncodingType,
+    LossyEncodingConfig,
+};
 
 use crate::AppError;
 
@@ -615,10 +623,154 @@ pub fn compute_union_bbox(masks: &[Vec<u8>], width: u32, height: u32) -> (u32, u
     (x0, y0, cw, ch)
 }
 
-/// Encodes RGBA frames into a single animated transparent WebP byte buffer via `libwebp`.
-pub fn encode_animated_webp(
+/// Runs SAM 2.1 Tiny (`vision_encoder` once + `mask_decoder` per prompt set) on a
+/// single RGB crop, returning one `0.0..=1.0` alpha mask per prompt set plus the
+/// active backend label.
+pub fn sam2_segment_crop_with_dir(
+    tracker_dir: &Path,
+    crop_rgb: &RgbImage,
+    prompt_sets: &[&[VideoPromptPoint]],
+) -> Result<(Vec<Vec<f32>>, &'static str), AppError> {
+    if prompt_sets.is_empty() || prompt_sets.iter().any(|s| s.is_empty()) {
+        return Err(AppError::Io("At least one prompt point is required.".into()));
+    }
+    let (decoded_list, backend) = with_bundle(tracker_dir, |bundle| {
+        let features = bundle.encode_vision(crop_rgb)?;
+        let mut out = Vec::with_capacity(prompt_sets.len());
+        for pts in prompt_sets {
+            let d = bundle.decode_mask(&features, &features.feats2_no_mem, pts)?;
+            out.push(d);
+        }
+        Ok((out, bundle.backend_summary()))
+    })?;
+    crate::inference::record_backend(backend);
+
+    let masks = decoded_list
+        .into_iter()
+        .map(|dec| {
+            let alpha_u8 = logits_to_alpha_mask(&dec.high_res_mask, crop_rgb, dec.object_score_logit);
+            alpha_u8.into_iter().map(|v| v as f32 / 255.0).collect()
+        })
+        .collect();
+    Ok((masks, backend))
+}
+
+/// Fast O(N) separable morphological erosion or dilation on a binary `0`/`1` plane.
+fn morph_binary_box(src: &[u8], w: usize, h: usize, radius: usize, dilate: bool) -> Vec<u8> {
+    if radius == 0 || w == 0 || h == 0 {
+        return src.to_vec();
+    }
+    let mut tmp = vec![0u8; w * h];
+    let mut dst = vec![0u8; w * h];
+
+    // Horizontal pass using running sum of active (1) pixels.
+    for y in 0..h {
+        let row = y * w;
+        let mut sum = 0usize;
+        let mut count = 0usize;
+        let r_end = radius.min(w - 1);
+        for x in 0..=r_end {
+            sum += usize::from(src[row + x] > 0);
+            count += 1;
+        }
+        for x in 0..w {
+            tmp[row + x] = if dilate {
+                u8::from(sum > 0)
+            } else {
+                u8::from(sum == count)
+            };
+            let add_x = x + radius + 1;
+            if add_x < w {
+                sum += usize::from(src[row + add_x] > 0);
+                count += 1;
+            }
+            if x >= radius {
+                sum -= usize::from(src[row + x - radius] > 0);
+                count -= 1;
+            }
+        }
+    }
+
+    // Vertical pass.
+    for x in 0..w {
+        let mut sum = 0usize;
+        let mut count = 0usize;
+        let r_end = radius.min(h - 1);
+        for y in 0..=r_end {
+            sum += usize::from(tmp[y * w + x] > 0);
+            count += 1;
+        }
+        for y in 0..h {
+            dst[y * w + x] = if dilate {
+                u8::from(sum > 0)
+            } else {
+                u8::from(sum == count)
+            };
+            let add_y = y + radius + 1;
+            if add_y < h {
+                sum += usize::from(tmp[add_y * w + x] > 0);
+                count += 1;
+            }
+            if y >= radius {
+                sum -= usize::from(tmp[(y - radius) * w + x] > 0);
+                count -= 1;
+            }
+        }
+    }
+
+    dst
+}
+
+/// Renders a crisp, resolution-scaled subject preview overlay: a bright cyan
+/// outline (~2-4px depending on resolution), a subtle dark outer contrast halo
+/// so the contour stays legible on bright and dark footage, and a light blue
+/// interior tint so details remain visible underneath.
+pub fn render_mask_outline_overlay(alpha: &[u8], width: u32, height: u32) -> RgbaImage {
+    let w = width as usize;
+    let h = height as usize;
+    let n = w * h;
+    let mut overlay = RgbaImage::new(width, height);
+    if n == 0 || alpha.len() < n {
+        return overlay;
+    }
+
+    let inside: Vec<u8> = alpha.iter().take(n).map(|&a| u8::from(a > 24)).collect();
+    let stroke_r = ((width.max(height) as f32 / 340.0).round() as usize).clamp(2, 5);
+    let halo_r = (stroke_r / 2).max(1);
+
+    let inner_core = morph_binary_box(&inside, w, h, stroke_r, false);
+    let outer_halo = morph_binary_box(&inside, w, h, halo_r, true);
+
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let idx = row + x;
+            let px = if inside[idx] > 0 {
+                if inner_core[idx] == 0 {
+                    // High-contrast bright cyan outline right inside the silhouette edge.
+                    Rgba([96, 232, 255, 252])
+                } else {
+                    // Subtle translucent interior tint so the user can inspect subject edges.
+                    let a = alpha[idx] as u32;
+                    Rgba([92, 168, 255, ((a * 54) / 255) as u8])
+                }
+            } else if outer_halo[idx] > 0 {
+                // Dark contrast rim just outside the outline for visibility on bright backgrounds.
+                Rgba([10, 16, 28, 195])
+            } else {
+                continue;
+            };
+            overlay.put_pixel(x as u32, y as u32, px);
+        }
+    }
+    overlay
+}
+
+/// Encodes RGBA frames into a single animated transparent WebP byte buffer via `libwebp`,
+/// honoring individual per-frame durations in milliseconds.
+pub fn encode_animated_webp_with_durations(
     frames: &[RgbaImage],
-    fps: f32,
+    durations_ms: &[u32],
     quality: f32,
     lossless: bool,
     loop_forever: bool,
@@ -652,18 +804,312 @@ pub fn encode_animated_webp(
     let mut encoder = Encoder::new_with_options((w, h), opts)
         .map_err(|e| AppError::Io(format!("Failed to initialize WebP animation encoder: {e:?}")))?;
 
-    let frame_ms = (1000.0 / fps.clamp(1.0, 60.0)).round().max(16.0) as i32;
+    let mut ts: i32 = 0;
     for (idx, frame) in frames.iter().enumerate() {
-        let ts = idx as i32 * frame_ms;
         encoder
             .add_frame(frame.as_raw(), ts)
             .map_err(|e| AppError::Io(format!("Failed to encode WebP frame {idx}: {e:?}")))?;
+        let dur = durations_ms.get(idx).copied().unwrap_or(67).clamp(16, 10_000) as i32;
+        ts = ts.saturating_add(dur);
     }
-    let final_ts = frames.len() as i32 * frame_ms;
     let webp_data = encoder
-        .finalize(final_ts)
+        .finalize(ts)
         .map_err(|e| AppError::Io(format!("Failed to finalize animated WebP: {e:?}")))?;
     Ok(webp_data.to_vec())
+}
+
+/// Encodes RGBA frames into a single animated transparent WebP byte buffer via `libwebp`
+/// at a constant frame rate.
+pub fn encode_animated_webp(
+    frames: &[RgbaImage],
+    fps: f32,
+    quality: f32,
+    lossless: bool,
+    loop_forever: bool,
+) -> Result<Vec<u8>, AppError> {
+    let frame_ms = (1000.0 / fps.clamp(1.0, 60.0)).round().max(16.0) as u32;
+    let durations = vec![frame_ms; frames.len()];
+    encode_animated_webp_with_durations(frames, &durations, quality, lossless, loop_forever)
+}
+
+// ---------- Animated GIF & WebP Support ----------
+
+/// Composites an RGBA frame over neutral mid-gray RGB so SAM 2.1 receives clean
+/// color features even if the source GIF/WebP already contains transparent regions.
+fn rgba_to_sam_rgb(rgba: &RgbaImage) -> RgbImage {
+    let (w, h) = rgba.dimensions();
+    let mut rgb = RgbImage::new(w, h);
+    let src = rgba.as_raw();
+    let dst = rgb.as_mut();
+    for i in 0..(w as usize * h as usize) {
+        let s = i * 4;
+        let d = i * 3;
+        let a = src[s + 3] as u32;
+        if a == 255 {
+            dst[d] = src[s];
+            dst[d + 1] = src[s + 1];
+            dst[d + 2] = src[s + 2];
+        } else {
+            let inv = 255 - a;
+            dst[d] = ((src[s] as u32 * a + 128 * inv) / 255) as u8;
+            dst[d + 1] = ((src[s + 1] as u32 * a + 128 * inv) / 255) as u8;
+            dst[d + 2] = ((src[s + 2] as u32 * a + 128 * inv) / 255) as u8;
+        }
+    }
+    rgb
+}
+
+/// Checks whether raw GIF or WebP bytes contain more than 1 animation frame.
+pub fn is_animated_image_bytes(ext: &str, bytes: &[u8]) -> bool {
+    match ext.to_ascii_lowercase().as_str() {
+        "gif" => {
+            if let Ok(decoder) = GifDecoder::new(Cursor::new(bytes)) {
+                return decoder.into_frames().take(2).count() > 1;
+            }
+            false
+        }
+        "webp" => {
+            if bytes.len() < 16 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return false;
+            }
+            if !bytes.windows(4).any(|w| w == b"ANIM") {
+                return false;
+            }
+            if let Ok(decoder) = WebpAnimDecoder::new(bytes) {
+                return decoder.into_iter().take(2).count() > 1;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Decodes every composited RGBA frame and its per-frame duration (ms) from an
+/// animated GIF or animated WebP buffer.
+pub fn decode_animated_bytes(
+    ext: &str,
+    bytes: &[u8],
+) -> Result<(Vec<RgbaImage>, Vec<u32>, u32, u32), AppError> {
+    const MAX_FRAMES: usize = 600;
+    match ext.to_ascii_lowercase().as_str() {
+        "gif" => {
+            let decoder = GifDecoder::new(Cursor::new(bytes))
+                .map_err(|e| AppError::DecodeFailed(format!("animated GIF: {e}")))?;
+            let mut frames = Vec::new();
+            let mut durations = Vec::new();
+            for frame_res in decoder.into_frames().take(MAX_FRAMES) {
+                let frame = frame_res
+                    .map_err(|e| AppError::DecodeFailed(format!("animated GIF frame: {e}")))?;
+                let (num, den) = frame.delay().numer_denom_ms();
+                let raw_ms = if den == 0 {
+                    100
+                } else {
+                    (num as f64 / den as f64).round() as u32
+                };
+                // Browsers treat 0ms / <20ms GIF delays as 100ms by convention.
+                let dur_ms = if raw_ms < 16 { 100 } else { raw_ms.min(10_000) };
+                frames.push(frame.into_buffer());
+                durations.push(dur_ms);
+            }
+            if frames.is_empty() {
+                return Err(AppError::DecodeFailed("animated GIF has no frames".into()));
+            }
+            let (w, h) = frames[0].dimensions();
+            Ok((frames, durations, w, h))
+        }
+        "webp" => {
+            let decoder = WebpAnimDecoder::new(bytes)
+                .map_err(|e| AppError::DecodeFailed(format!("animated WebP: {e:?}")))?;
+            let (w, h) = decoder.dimensions();
+            let mut frames = Vec::new();
+            let mut durations = Vec::new();
+            let mut prev_ts: i32 = 0;
+            for frame in decoder.into_iter().take(MAX_FRAMES) {
+                let ts = frame.timestamp();
+                let dur = (ts - prev_ts).max(16).min(10_000) as u32;
+                prev_ts = ts;
+                let (fw, fh) = frame.dimensions();
+                let img = RgbaImage::from_raw(fw, fh, frame.data().to_vec())
+                    .ok_or_else(|| AppError::DecodeFailed("animated WebP frame size mismatch".into()))?;
+                frames.push(img);
+                durations.push(dur);
+            }
+            if frames.is_empty() {
+                return Err(AppError::DecodeFailed("animated WebP has no frames".into()));
+            }
+            Ok((frames, durations, w, h))
+        }
+        other => Err(AppError::UnsupportedFormat(other.to_string())),
+    }
+}
+
+struct DecodedAnimation {
+    frames: Vec<RgbaImage>,
+    durations_ms: Vec<u32>,
+    width: u32,
+    height: u32,
+    preview_dir: PathBuf,
+}
+
+static LOADED_ANIMATIONS: OnceLock<Mutex<HashMap<String, DecodedAnimation>>> = OnceLock::new();
+
+fn loaded_animations() -> &'static Mutex<HashMap<String, DecodedAnimation>> {
+    LOADED_ANIMATIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimationProbe {
+    pub is_animated: bool,
+    pub format: String,
+}
+
+#[tauri::command]
+pub fn probe_animated_image(path: String) -> Result<AnimationProbe, AppError> {
+    let p = PathBuf::from(&path);
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "gif" && ext != "webp" {
+        return Ok(AnimationProbe {
+            is_animated: false,
+            format: ext,
+        });
+    }
+    let bytes = std::fs::read(&p)
+        .map_err(|e| AppError::Io(format!("Couldn't inspect image file: {e}")))?;
+    Ok(AnimationProbe {
+        is_animated: is_animated_image_bytes(&ext, &bytes),
+        format: ext,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedAnimationInfo {
+    pub session_id: String,
+    pub path: String,
+    pub file_name: String,
+    pub file_size: u64,
+    pub format: String,
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: usize,
+    pub duration_sec: f64,
+    pub source_fps: f32,
+    pub frame_times_ms: Vec<u32>,
+    pub preview_paths: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn load_animated_image(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<LoadedAnimationInfo, AppError> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err(AppError::Io("That animation file couldn't be found.".into()));
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let meta = std::fs::metadata(&p)
+        .map_err(|e| AppError::Io(format!("Couldn't inspect animation file: {e}")))?;
+    let file_size = meta.len();
+    let file_name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("animation")
+        .to_string();
+
+    let decoded_info = tauri::async_runtime::spawn_blocking(move || -> Result<(LoadedAnimationInfo, PathBuf), AppError> {
+        let bytes = std::fs::read(&p)
+            .map_err(|e| AppError::Io(format!("Couldn't read animation file: {e}")))?;
+        let (frames, durations_ms, width, height) = decode_animated_bytes(&ext, &bytes)?;
+
+        let id = NEXT_VIDEO_ID.fetch_add(1, Ordering::Relaxed);
+        let session_id = format!("anim-{}-{id}", std::process::id());
+        let cache_dir = crate::portable::ensure_data_dir_exists(&crate::portable::results_cache_dir())
+            .map_err(AppError::Io)?;
+        let preview_dir = cache_dir.join(&session_id);
+        std::fs::create_dir_all(&preview_dir)
+            .map_err(|e| AppError::Io(format!("Couldn't create animation preview cache: {e}")))?;
+
+        // Write lightweight preview PNGs (capped at 960px side) for zero-flicker scrubbing.
+        let mut preview_paths = Vec::with_capacity(frames.len());
+        let mut frame_times_ms = Vec::with_capacity(frames.len());
+        let mut acc_ms: u32 = 0;
+        let max_preview = 960u32;
+        for (idx, (frame, &dur)) in frames.iter().zip(durations_ms.iter()).enumerate() {
+            frame_times_ms.push(acc_ms);
+            acc_ms = acc_ms.saturating_add(dur);
+            let out_path = preview_dir.join(format!("frame_{idx:05}.png"));
+            if width.max(height) > max_preview {
+                let scale = max_preview as f32 / width.max(height) as f32;
+                let pw = ((width as f32 * scale).round() as u32).max(2);
+                let ph = ((height as f32 * scale).round() as u32).max(2);
+                let resized = image::imageops::resize(frame, pw, ph, FilterType::Triangle);
+                DynamicImage::ImageRgba8(resized)
+                    .save_with_format(&out_path, image::ImageFormat::Png)
+                    .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
+            } else {
+                DynamicImage::ImageRgba8(frame.clone())
+                    .save_with_format(&out_path, image::ImageFormat::Png)
+                    .map_err(|e| AppError::EncodeFailed(e.to_string()))?;
+            }
+            preview_paths.push(out_path.display().to_string());
+        }
+
+        let total_ms = acc_ms.max(16);
+        let duration_sec = total_ms as f64 / 1000.0;
+        let frame_count = frames.len();
+        let source_fps = (frame_count as f64 / duration_sec).clamp(1.0, 60.0) as f32;
+
+        // Replace any prior loaded animation to keep RAM bounded.
+        if let Ok(mut map) = loaded_animations().lock() {
+            for (_, old) in map.drain() {
+                let _ = std::fs::remove_dir_all(&old.preview_dir);
+            }
+            map.insert(
+                session_id.clone(),
+                DecodedAnimation {
+                    frames,
+                    durations_ms,
+                    width,
+                    height,
+                    preview_dir: preview_dir.clone(),
+                },
+            );
+        }
+
+        Ok((
+            LoadedAnimationInfo {
+                session_id,
+                path,
+                file_name,
+                file_size,
+                format: ext,
+                width,
+                height,
+                frame_count,
+                duration_sec,
+                source_fps,
+                frame_times_ms,
+                preview_paths,
+            },
+            preview_dir,
+        ))
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("animation load task panicked: {e}")))??;
+
+    let (info, preview_dir) = decoded_info;
+    let _ = app.asset_protocol_scope().allow_directory(&preview_dir, true);
+    Ok(info)
 }
 
 // ---------- Tracking Session Management ----------
@@ -729,14 +1175,17 @@ pub struct VideoMaskPreview {
     pub backend: String,
 }
 
-/// Decodes a PNG/JPEG frame sent from the WebView, runs SAM 2.1 on the cached
+/// Decodes a PNG/JPEG frame sent from the WebView (or fetches an already-decoded
+/// animated GIF/WebP frame from `LOADED_ANIMATIONS`), runs SAM 2.1 on the cached
 /// vision features for that frame + the user's Keep/Exclude points, and writes
-/// a lightweight RGBA highlight overlay PNG inside `data/cache/`.
+/// a crisp RGBA outline + tint overlay PNG inside `data/cache/`.
 #[tauri::command]
 pub async fn video_preview_mask(
     frame_bytes: Option<Vec<u8>>,
     frame_key: String,
     points: Vec<VideoPromptPoint>,
+    anim_session_id: Option<String>,
+    anim_frame_index: Option<usize>,
 ) -> Result<VideoMaskPreview, AppError> {
     let tracker_dir = resolve_tracker_dir()?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -754,13 +1203,34 @@ pub async fn video_preview_mask(
             if let Some(hit) = cached {
                 hit
             } else {
-                let bytes = frame_bytes.ok_or_else(|| {
-                    AppError::Io("Frame image bytes are required for a new preview frame.".into())
-                })?;
-                let img = image::load_from_memory(&bytes)
-                    .map_err(|e| AppError::Io(format!("Couldn't decode preview frame: {e}")))?;
-                let (w, h) = img.dimensions();
-                let rgb = img.to_rgb8();
+                let (rgb, w, h) = if let (Some(sid), Some(fidx)) =
+                    (anim_session_id.as_deref(), anim_frame_index)
+                {
+                    let frame = loaded_animations()
+                        .lock()
+                        .map_err(|_| AppError::Io("animation cache lock poisoned".into()))?
+                        .get(sid)
+                        .and_then(|anim| anim.frames.get(fidx).cloned())
+                        .ok_or_else(|| AppError::Io("Animation frame is no longer loaded.".into()))?;
+                    let mut sam_rgb = rgba_to_sam_rgb(&frame);
+                    let (fw, fh) = sam_rgb.dimensions();
+                    if fw.max(fh) > 1280 {
+                        let scale = 1280.0 / fw.max(fh) as f32;
+                        let nw = ((fw as f32 * scale).round() as u32).max(2);
+                        let nh = ((fh as f32 * scale).round() as u32).max(2);
+                        sam_rgb = image::imageops::resize(&sam_rgb, nw, nh, FilterType::Triangle);
+                    }
+                    let (rw, rh) = sam_rgb.dimensions();
+                    (sam_rgb, rw, rh)
+                } else {
+                    let bytes = frame_bytes.ok_or_else(|| {
+                        AppError::Io("Frame image bytes are required for a new preview frame.".into())
+                    })?;
+                    let img = image::load_from_memory(&bytes)
+                        .map_err(|e| AppError::Io(format!("Couldn't decode preview frame: {e}")))?;
+                    let (w, h) = img.dimensions();
+                    (img.to_rgb8(), w, h)
+                };
                 let feats = with_bundle(&tracker_dir, |bundle| bundle.encode_vision(&rgb))?;
                 if let Ok(mut g) = pcache.lock() {
                     *g = Some(CachedPreviewFrame {
@@ -785,32 +1255,7 @@ pub async fn video_preview_mask(
         let fg_pixels = alpha.iter().filter(|&&a| a > 127).count();
         let coverage = fg_pixels as f32 / (width.max(1) as f32 * height.max(1) as f32);
 
-        // Build a translucent cyan/indigo highlight overlay PNG (mask edge + tint).
-        let mut overlay = RgbaImage::new(width, height);
-        let w = width as usize;
-        let h = height as usize;
-        for y in 0..h {
-            for x in 0..w {
-                let a = alpha[y * w + x];
-                if a > 16 {
-                    // Check 4-neighbors to highlight contour edges brighter.
-                    let is_edge = x == 0
-                        || y == 0
-                        || x + 1 == w
-                        || y + 1 == h
-                        || alpha[y * w + (x - 1)] <= 16
-                        || alpha[y * w + (x + 1)] <= 16
-                        || alpha[(y - 1) * w + x] <= 16
-                        || alpha[(y + 1) * w + x] <= 16;
-                    let px = if is_edge {
-                        Rgba([116, 152, 255, 235])
-                    } else {
-                        Rgba([108, 140, 255, ((a as u32 * 115) / 255) as u8])
-                    };
-                    overlay.put_pixel(x as u32, y as u32, px);
-                }
-            }
-        }
+        let overlay = render_mask_outline_overlay(&alpha, width, height);
 
         let cache_dir = crate::portable::ensure_data_dir_exists(&crate::portable::results_cache_dir())
             .map_err(AppError::Io)?;
@@ -1225,6 +1670,261 @@ pub async fn video_track_run(
     Ok(res)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoTrackAnimationArgs {
+    pub session_id: String,
+    pub trim_start: f64,
+    pub trim_end: f64,
+    pub seed_time: f64,
+    /// `0` means preserve original frames and exact source per-frame durations.
+    pub target_fps: f32,
+    /// `0` means preserve source resolution.
+    pub max_size: u32,
+    pub quality: f32,
+    pub lossless: bool,
+    pub loop_forever: bool,
+    pub auto_crop: bool,
+    pub points: Vec<VideoPromptPoint>,
+}
+
+/// Tracks a single subject across an already-loaded animated GIF or WebP,
+/// preserving per-frame durations when `target_fps == 0` and respecting any
+/// existing source transparency.
+#[tauri::command]
+pub async fn video_track_animation(
+    app: tauri::AppHandle,
+    args: VideoTrackAnimationArgs,
+) -> Result<VideoTrackResult, AppError> {
+    if args.points.is_empty() {
+        return Err(AppError::Io("Click the subject on the animation first.".into()));
+    }
+    let tracker_dir = resolve_tracker_dir()?;
+    VIDEO_CANCEL.store(false, Ordering::SeqCst);
+
+    let (src_frames, src_durations, src_w, src_h) = {
+        let map = loaded_animations()
+            .lock()
+            .map_err(|_| AppError::Io("animation cache lock poisoned".into()))?;
+        let anim = map
+            .get(&args.session_id)
+            .ok_or_else(|| AppError::Io("The animation is no longer loaded. Open it again.".into()))?;
+        (
+            anim.frames.clone(),
+            anim.durations_ms.clone(),
+            anim.width,
+            anim.height,
+        )
+    };
+
+    let res = tauri::async_runtime::spawn_blocking(move || -> Result<VideoTrackResult, AppError> {
+        let start = Instant::now();
+
+        // Compute start time (ms) for each source frame.
+        let mut start_ms = Vec::with_capacity(src_frames.len());
+        let mut acc: u32 = 0;
+        for &d in &src_durations {
+            start_ms.push(acc);
+            acc = acc.saturating_add(d);
+        }
+        let total_ms = acc.max(16) as f64;
+        let trim_start_ms = (args.trim_start.max(0.0) * 1000.0).min(total_ms);
+        let trim_end_ms = (args.trim_end.max(args.trim_start) * 1000.0)
+            .clamp(trim_start_ms, total_ms);
+        let seed_ms = (args.seed_time.max(0.0) * 1000.0).clamp(trim_start_ms, trim_end_ms);
+
+        // Select frames + durations (either source cadence or constant-FPS resampled).
+        let mut selected_indices: Vec<usize> = Vec::new();
+        let mut selected_durs: Vec<u32> = Vec::new();
+        let mut selected_times_ms: Vec<f64> = Vec::new();
+
+        if args.target_fps <= 0.5 {
+            for (idx, (&s_ms, &dur)) in start_ms.iter().zip(src_durations.iter()).enumerate() {
+                let f_start = s_ms as f64;
+                let f_end = f_start + dur as f64;
+                if f_end > trim_start_ms && f_start <= trim_end_ms {
+                    selected_indices.push(idx);
+                    selected_durs.push(dur.max(16));
+                    selected_times_ms.push(f_start);
+                }
+            }
+        } else {
+            let step_ms = (1000.0 / args.target_fps.clamp(1.0, 60.0) as f64).max(16.0);
+            let mut t = trim_start_ms;
+            let mut count = 0usize;
+            while t <= trim_end_ms + 0.5 && count < 600 {
+                // Find the source frame active at timestamp `t`.
+                let mut best = 0usize;
+                for (idx, &s_ms) in start_ms.iter().enumerate() {
+                    if (s_ms as f64) <= t + 0.5 {
+                        best = idx;
+                    } else {
+                        break;
+                    }
+                }
+                selected_indices.push(best);
+                selected_durs.push(step_ms.round().max(16.0) as u32);
+                selected_times_ms.push(t);
+                t += step_ms;
+                count += 1;
+            }
+        }
+
+        if selected_indices.is_empty() {
+            selected_indices.push(0);
+            selected_durs.push(src_durations.first().copied().unwrap_or(100).max(16));
+            selected_times_ms.push(0.0);
+        }
+
+        // Find the selected frame closest to `seed_ms`.
+        let mut seed_index = 0usize;
+        let mut best_dist = f64::INFINITY;
+        for (i, &t) in selected_times_ms.iter().enumerate() {
+            let d = (t - seed_ms).abs();
+            if d < best_dist {
+                best_dist = d;
+                seed_index = i;
+            }
+        }
+
+        // Compute target (even) dimensions.
+        let (mut out_w, mut out_h) = (src_w.max(2), src_h.max(2));
+        if args.max_size > 0 && out_w.max(out_h) > args.max_size {
+            let scale = args.max_size as f32 / out_w.max(out_h) as f32;
+            out_w = ((out_w as f32 * scale).round() as u32).max(2);
+            out_h = ((out_h as f32 * scale).round() as u32).max(2);
+        }
+        if out_w % 2 != 0 && out_w > 2 {
+            out_w -= 1;
+        }
+        if out_h % 2 != 0 && out_h > 2 {
+            out_h -= 1;
+        }
+
+        let total_frames = selected_indices.len();
+        let mut rgba_src_frames: Vec<RgbaImage> = Vec::with_capacity(total_frames);
+        let mut rgb_frames: Vec<RgbImage> = Vec::with_capacity(total_frames);
+        for &src_idx in &selected_indices {
+            if VIDEO_CANCEL.load(Ordering::SeqCst) {
+                return Err(AppError::Cancelled);
+            }
+            let raw = &src_frames[src_idx];
+            let resized = if raw.width() != out_w || raw.height() != out_h {
+                image::imageops::resize(raw, out_w, out_h, FilterType::Triangle)
+            } else {
+                raw.clone()
+            };
+            rgb_frames.push(rgba_to_sam_rgb(&resized));
+            rgba_src_frames.push(resized);
+        }
+
+        emit_video_progress(&app, "tracking", 0, total_frames, "...");
+        let (masks, backend) = track_rgb_frames_with_bundle(
+            &tracker_dir,
+            &rgb_frames,
+            seed_index,
+            &args.points,
+            |cur, tot, b| emit_video_progress(&app, "tracking", cur, tot, b),
+        )?;
+        crate::inference::record_backend(backend);
+
+        if VIDEO_CANCEL.load(Ordering::SeqCst) {
+            return Err(AppError::Cancelled);
+        }
+
+        // Combine SAM 2.1 alpha with any pre-existing source transparency.
+        let mut combined_masks: Vec<Vec<u8>> = Vec::with_capacity(total_frames);
+        for (src_rgba, sam_mask) in rgba_src_frames.iter().zip(masks.iter()) {
+            let raw = src_rgba.as_raw();
+            let merged: Vec<u8> = sam_mask
+                .iter()
+                .enumerate()
+                .map(|(i, &sa)| {
+                    let src_a = raw[i * 4 + 3] as u16;
+                    ((src_a * sa as u16 + 127) / 255) as u8
+                })
+                .collect();
+            combined_masks.push(merged);
+        }
+
+        let (cx, cy, cw, ch) = if args.auto_crop {
+            compute_union_bbox(&combined_masks, out_w, out_h)
+        } else {
+            (0, 0, out_w, out_h)
+        };
+
+        emit_video_progress(&app, "encoding", 0, total_frames, backend);
+        let mut out_frames: Vec<RgbaImage> = Vec::with_capacity(total_frames);
+        let w_us = out_w as usize;
+        for (idx, (src_rgba, mask)) in rgba_src_frames.iter().zip(combined_masks.iter()).enumerate() {
+            if VIDEO_CANCEL.load(Ordering::SeqCst) {
+                return Err(AppError::Cancelled);
+            }
+            let mut out = RgbaImage::new(cw, ch);
+            let raw = src_rgba.as_raw();
+            for y in 0..ch {
+                let sy = (cy + y) as usize;
+                for x in 0..cw {
+                    let sx = (cx + x) as usize;
+                    let si = sy * w_us + sx;
+                    let a = mask[si];
+                    if a == 0 {
+                        out.put_pixel(x, y, Rgba([0, 0, 0, 0]));
+                    } else {
+                        let b = si * 4;
+                        out.put_pixel(x, y, Rgba([raw[b], raw[b + 1], raw[b + 2], a]));
+                    }
+                }
+            }
+            out_frames.push(out);
+            if (idx + 1) % 10 == 0 || idx + 1 == total_frames {
+                emit_video_progress(&app, "encoding", idx + 1, total_frames, backend);
+            }
+        }
+
+        let webp_bytes = encode_animated_webp_with_durations(
+            &out_frames,
+            &selected_durs,
+            args.quality,
+            args.lossless,
+            args.loop_forever,
+        )?;
+
+        let cache_dir = crate::portable::ensure_data_dir_exists(&crate::portable::results_cache_dir())
+            .map_err(AppError::Io)?;
+        let id = NEXT_VIDEO_ID.fetch_add(1, Ordering::Relaxed);
+        let result_path = cache_dir.join(format!("video-result-{id}.webp"));
+        std::fs::write(&result_path, &webp_bytes)
+            .map_err(|e| AppError::Io(format!("Couldn't save animated WebP result: {e}")))?;
+
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        crate::memstat::log_line(&format!(
+            "[video] tracked animation {} frames ({}x{} -> {}x{}) in {}ms via {backend}, webp={} KB",
+            total_frames,
+            out_w,
+            out_h,
+            cw,
+            ch,
+            elapsed_ms,
+            webp_bytes.len() / 1024
+        ));
+
+        Ok(VideoTrackResult {
+            result_path: result_path.display().to_string(),
+            width: cw,
+            height: ch,
+            frame_count: total_frames,
+            file_size: webp_bytes.len() as u64,
+            elapsed_ms,
+            backend: backend.to_string(),
+        })
+    })
+    .await
+    .map_err(|e| AppError::InferenceFailed(format!("animation tracking task panicked: {e}")))??;
+
+    Ok(res)
+}
+
 #[tauri::command]
 pub fn video_track_cancel() {
     VIDEO_CANCEL.store(true, Ordering::SeqCst);
@@ -1254,6 +1954,11 @@ pub fn clear_video_session() {
             let _ = std::fs::remove_dir_all(&sess.frames_dir);
         }
     }
+    if let Ok(mut map) = loaded_animations().lock() {
+        for (_, anim) in map.drain() {
+            let _ = std::fs::remove_dir_all(&anim.preview_dir);
+        }
+    }
     // Clean up cached video preview/result files inside data/cache/.
     let cache_dir = crate::portable::results_cache_dir();
     if let Ok(entries) = std::fs::read_dir(&cache_dir) {
@@ -1262,7 +1967,7 @@ pub fn clear_video_session() {
             let s = name.to_string_lossy();
             if s.starts_with("video-preview-mask-") || s.starts_with("video-result-") {
                 let _ = std::fs::remove_file(entry.path());
-            } else if s.starts_with("vtrack-") {
+            } else if s.starts_with("vtrack-") || s.starts_with("anim-") {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
@@ -1272,6 +1977,75 @@ pub fn clear_video_session() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outline_overlay_draws_bright_contour_dark_halo_and_light_interior() {
+        let (w, h) = (128u32, 128u32);
+        let mut alpha = vec![0u8; (w * h) as usize];
+        for y in 30..98 {
+            for x in 30..98 {
+                alpha[(y * w + x) as usize] = 255;
+            }
+        }
+        let overlay = render_mask_outline_overlay(&alpha, w, h);
+        // Right inside edge -> bright cyan outline (alpha 252)
+        let edge_px = overlay.get_pixel(30, 64).0;
+        assert_eq!(edge_px[3], 252);
+        assert!(edge_px[2] > 240);
+        // Deep interior -> light translucent tint (alpha ~54)
+        let center_px = overlay.get_pixel(64, 64).0;
+        assert!(center_px[3] > 30 && center_px[3] < 80);
+        // Just outside edge -> dark contrast halo
+        let halo_px = overlay.get_pixel(29, 64).0;
+        assert_eq!(halo_px[3], 195);
+        assert!(halo_px[0] < 30 && halo_px[1] < 30);
+        // Far outside -> completely transparent
+        assert_eq!(overlay.get_pixel(5, 5).0[3], 0);
+    }
+
+    #[test]
+    fn animated_gif_and_webp_probe_and_decode_preserve_frames() {
+        // 1. Build a 3-frame animated WebP with variable durations and verify probe + decode.
+        let mut f1 = RgbaImage::from_pixel(48, 48, Rgba([200, 40, 40, 255]));
+        let mut f2 = RgbaImage::from_pixel(48, 48, Rgba([40, 200, 40, 255]));
+        let f3 = RgbaImage::from_pixel(48, 48, Rgba([40, 40, 200, 255]));
+        f1.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
+        f2.put_pixel(1, 1, Rgba([0, 0, 0, 0]));
+        let webp_bytes = encode_animated_webp_with_durations(&[f1.clone(), f2.clone(), f3], &[80, 140, 200], 90.0, true, true)
+            .expect("encode animated webp");
+        assert!(is_animated_image_bytes("webp", &webp_bytes));
+        let (dec_frames, dec_durs, dw, dh) =
+            decode_animated_bytes("webp", &webp_bytes).expect("decode animated webp");
+        assert_eq!((dw, dh), (48, 48));
+        assert_eq!(dec_frames.len(), 3);
+        assert_eq!(dec_durs, vec![80, 140, 200]);
+
+        // 2. Single-frame still WebP must NOT be classified as animated.
+        let mut still_webp = Vec::new();
+        DynamicImage::ImageRgba8(f1.clone())
+            .write_to(&mut Cursor::new(&mut still_webp), image::ImageFormat::WebP)
+            .expect("encode still webp");
+        assert!(!is_animated_image_bytes("webp", &still_webp));
+
+        // 3. Build a 2-frame animated GIF and verify probe + decode.
+        let mut gif_bytes = Vec::new();
+        {
+            use image::codecs::gif::GifEncoder;
+            use image::{Delay, Frame};
+            let mut enc = GifEncoder::new(&mut gif_bytes);
+            enc.encode_frame(Frame::from_parts(f1, 0, 0, Delay::from_numer_denom_ms(90, 1)))
+                .expect("gif frame 1");
+            enc.encode_frame(Frame::from_parts(f2, 0, 0, Delay::from_numer_denom_ms(150, 1)))
+                .expect("gif frame 2");
+        }
+        assert!(is_animated_image_bytes("gif", &gif_bytes));
+        let (gif_frames, gif_durs, gw, gh) =
+            decode_animated_bytes("gif", &gif_bytes).expect("decode animated gif");
+        assert_eq!((gw, gh), (48, 48));
+        assert_eq!(gif_frames.len(), 2);
+        assert!(gif_durs[0] >= 80 && gif_durs[0] <= 100);
+        assert!(gif_durs[1] >= 140 && gif_durs[1] <= 160);
+    }
 
     #[test]
     fn union_bbox_spans_all_frames_without_jitter() {

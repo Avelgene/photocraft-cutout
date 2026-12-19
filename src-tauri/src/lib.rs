@@ -1104,12 +1104,13 @@ static TOUCHUP_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 struct RefineCutoutResult {
     result_path: String,
     elapsed_ms: u64,
+    engine: String,
 }
 
 /// Re-evaluates highlighted regions of a cutout by cropping around the
-/// highlights, running the active cutout model at high local resolution, and
-/// snapping edges with color-guided filtering. Writes a new PNG snapshot so
-/// full-scope Undo/Redo can step back and forth cleanly.
+/// highlights, using prompt-aware SAM 2.1 when installed (or the active cutout
+/// model otherwise) with zero-ghost Drop enforcement. Writes a new PNG snapshot
+/// so full-scope Undo/Redo can step back and forth cleanly.
 #[tauri::command]
 async fn refine_cutout(
     app: tauri::AppHandle,
@@ -1140,7 +1141,7 @@ async fn refine_cutout(
             .map_err(|e| AppError::DecodeFailed(format!("result image: {e}")))?
             .to_rgba8();
 
-        refiner::refine_local(&model_spec, &loaded.image, &mut rgba, &strokes)?;
+        let engine = refiner::refine_local(&model_spec, &loaded.image, &mut rgba, &strokes)?;
 
         let dir = results_dir(&app)?.join("touchup");
         std::fs::create_dir_all(&dir).map_err(|e| AppError::Io(e.to_string()))?;
@@ -1158,6 +1159,7 @@ async fn refine_cutout(
         Ok(RefineCutoutResult {
             result_path: new_path.display().to_string(),
             elapsed_ms: started.elapsed().as_millis() as u64,
+            engine: engine.to_string(),
         })
     })
     .await
@@ -1412,10 +1414,13 @@ pub fn run() {
             photocraft::photocraft_apply_result,
             photocraft::photocraft_quick_remove,
             video::load_video_file,
+            video::probe_animated_image,
+            video::load_animated_image,
             video::video_preview_mask,
             video::video_track_begin,
             video::video_track_push_frame,
             video::video_track_run,
+            video::video_track_animation,
             video::video_track_cancel,
             video::export_video_webp,
             video::clear_video_session

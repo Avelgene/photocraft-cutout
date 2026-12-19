@@ -343,14 +343,278 @@ fn build_influence_field(mask: &[u8], w: usize, h: usize, feather_radius: usize)
         .collect()
 }
 
-/// Model-agnostic local re-evaluation using the user's currently active
-/// background-removal model on a high-res context crop + color-guided edge snapping.
+/// Samples up to `max_points` spatially well-distributed prompt points from a binary mask
+/// in normalized `[0, 1]` crop coordinates for SAM 2.1.
+fn sample_prompt_points_from_mask(
+    mask: &[u8],
+    w: u32,
+    h: u32,
+    max_points: usize,
+    label: i32,
+) -> Vec<crate::video::VideoPromptPoint> {
+    if max_points == 0 || w == 0 || h == 0 {
+        return Vec::new();
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let mut min_x = wu;
+    let mut min_y = hu;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    let mut count = 0usize;
+    for y in 0..hu {
+        let row = y * wu;
+        for x in 0..wu {
+            if mask[row + x] > 0 {
+                count += 1;
+                if x < min_x {
+                    min_x = x;
+                }
+                if y < min_y {
+                    min_y = y;
+                }
+                if x > max_x {
+                    max_x = x;
+                }
+                if y > max_y {
+                    max_y = y;
+                }
+            }
+        }
+    }
+    if count == 0 {
+        return Vec::new();
+    }
+
+    let bw = (max_x - min_x + 1) as f32;
+    let bh = (max_y - min_y + 1) as f32;
+    let aspect = (bw / bh.max(1.0)).clamp(0.25, 4.0);
+    let cols = ((max_points as f32 * aspect).sqrt().round() as usize).clamp(1, max_points);
+    let rows = ((max_points + cols - 1) / cols).max(1);
+
+    let mut pts = Vec::with_capacity(max_points);
+    for r in 0..rows {
+        let y0 = min_y + (r * (max_y - min_y + 1)) / rows;
+        let y1 = (min_y + ((r + 1) * (max_y - min_y + 1)) / rows).min(hu);
+        for c in 0..cols {
+            if pts.len() >= max_points {
+                break;
+            }
+            let x0 = min_x + (c * (max_x - min_x + 1)) / cols;
+            let x1 = (min_x + ((c + 1) * (max_x - min_x + 1)) / cols).min(wu);
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let mut sx = 0.0f64;
+            let mut sy = 0.0f64;
+            let mut n = 0usize;
+            for y in y0..y1 {
+                let row = y * wu;
+                for x in x0..x1 {
+                    if mask[row + x] > 0 {
+                        sx += x as f64;
+                        sy += y as f64;
+                        n += 1;
+                    }
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            let cx = sx / n as f64;
+            let cy = sy / n as f64;
+            // Snap to the active pixel in this cell closest to the cell centroid.
+            let mut best = (x0, y0);
+            let mut best_d2 = f64::INFINITY;
+            for y in y0..y1 {
+                let row = y * wu;
+                for x in x0..x1 {
+                    if mask[row + x] > 0 {
+                        let dx = x as f64 - cx;
+                        let dy = y as f64 - cy;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 < best_d2 {
+                            best_d2 = d2;
+                            best = (x, y);
+                        }
+                    }
+                }
+            }
+            pts.push(crate::video::VideoPromptPoint {
+                x: ((best.0 as f32 + 0.5) / w as f32).clamp(0.0, 1.0),
+                y: ((best.1 as f32 + 0.5) / h as f32).clamp(0.0, 1.0),
+                label,
+            });
+        }
+    }
+    pts
+}
+
+/// Prompt-aware local refinement using SAM 2.1 Tiny (Option 2): turns Keep and Drop
+/// strokes + surrounding cutout anchors into explicit positive/negative prompts so
+/// the model obeys what to remove or add back, with strict zero alpha inside Drop
+/// strokes so erased outlines leave no faint ghost.
+pub fn refine_local_with_sam2_dir(
+    tracker_dir: &std::path::Path,
+    original: &DynamicImage,
+    cutout: &mut RgbaImage,
+    strokes: &[RefineStroke],
+) -> Result<&'static str, AppError> {
+    let (width, height) = cutout.dimensions();
+    let bounds = strokes_bounds(width, height, strokes).ok_or_else(|| {
+        AppError::Io("Highlight an area on Original or Result before re-evaluating.".into())
+    })?;
+    let (cx, cy, cw, ch) = plan_refine_crop(width, height, bounds);
+    let (cwu, chu) = (cw as usize, ch as usize);
+    let n = cwu * chu;
+
+    let local_strokes: Vec<RefineStroke> = strokes
+        .iter()
+        .map(|s| RefineStroke {
+            radius: s.radius,
+            keep: s.keep,
+            points: s
+                .points
+                .iter()
+                .map(|p| [p[0] - cx as f32, p[1] - cy as f32])
+                .collect(),
+        })
+        .collect();
+
+    let max_radius = local_strokes
+        .iter()
+        .map(|s| s.radius)
+        .fold(8.0f32, f32::max);
+    let halo_pad = (max_radius * 0.7).clamp(8.0, 36.0);
+
+    let (keep_mask, drop_mask) = rasterize_stroke_masks(cw, ch, &local_strokes, 1.0, 0.0);
+    let (mut keep_halo, mut drop_halo) =
+        rasterize_stroke_masks(cw, ch, &local_strokes, 1.45, halo_pad);
+    enforce_core_over_halo(&keep_mask, &drop_mask, &mut keep_halo, &mut drop_halo);
+
+    let mut existing = vec![0.0f32; n];
+    for y in 0..ch {
+        let row = y as usize * cwu;
+        for x in 0..cw {
+            existing[row + x as usize] = cutout.get_pixel(cx + x, cy + y)[3] as f32 / 255.0;
+        }
+    }
+
+    let has_keep = keep_mask.iter().any(|&v| v > 0);
+    let has_drop = drop_mask.iter().any(|&v| v > 0);
+
+    let mut keep_pts = Vec::new();
+    let mut drop_pts = Vec::new();
+    if has_keep {
+        keep_pts.extend(sample_prompt_points_from_mask(&keep_mask, cw, ch, 12, 1));
+        if has_drop {
+            keep_pts.extend(sample_prompt_points_from_mask(&drop_mask, cw, ch, 8, 0));
+        }
+    }
+    if has_drop {
+        // Segment the unwanted/dropped object or outline directly as positive (`label=1`)
+        // so SAM 2.1 cleanly isolates it without conflicting anchors on its own corners.
+        drop_pts.extend(sample_prompt_points_from_mask(&drop_mask, cw, ch, 12, 1));
+        if has_keep {
+            drop_pts.extend(sample_prompt_points_from_mask(&keep_mask, cw, ch, 8, 0));
+        }
+    }
+
+    let orig_rgb = original.to_rgb8();
+    let crop_rgb = imageops::crop_imm(&orig_rgb, cx, cy, cw, ch).to_image();
+
+    let mut prompt_sets: Vec<&[crate::video::VideoPromptPoint]> = Vec::new();
+    let keep_idx = if !keep_pts.is_empty() {
+        let idx = prompt_sets.len();
+        prompt_sets.push(&keep_pts);
+        Some(idx)
+    } else {
+        None
+    };
+    let drop_idx = if !drop_pts.is_empty() {
+        let idx = prompt_sets.len();
+        prompt_sets.push(&drop_pts);
+        Some(idx)
+    } else {
+        None
+    };
+
+    let (sam_masks, _backend) =
+        crate::video::sam2_segment_crop_with_dir(tracker_dir, &crop_rgb, &prompt_sets)?;
+
+    let mut refined = existing.clone();
+
+    // Apply Keep mask cleanly inside keep_halo.
+    if let Some(ki) = keep_idx {
+        let keep_sam = &sam_masks[ki];
+        for i in 0..n {
+            if keep_halo[i] > 0 {
+                let mut v = keep_sam[i];
+                if keep_mask[i] > 0 && v > 0.35 {
+                    v = v.max(0.95);
+                }
+                refined[i] = refined[i].max(v);
+            }
+        }
+    }
+
+    // Apply inverted Drop mask cleanly inside drop_halo, guarding against SAM latching
+    // onto the entire main subject when trimming a tiny bump off its edge.
+    if let Some(di) = drop_idx {
+        let drop_sam = &sam_masks[di];
+        let mut outside_fg_total = 0usize;
+        let mut outside_fg_dropped = 0usize;
+        for i in 0..n {
+            if existing[i] > 0.90 && drop_halo[i] == 0 {
+                outside_fg_total += 1;
+                if drop_sam[i] > 0.5 {
+                    outside_fg_dropped += 1;
+                }
+            }
+        }
+        let latched_main_subject = outside_fg_total >= 64
+            && (outside_fg_dropped as f32 / outside_fg_total as f32) > 0.65;
+
+        for i in 0..n {
+            if drop_mask[i] > 0 {
+                // Hard zero inside every pixel directly painted Drop: zero faint outline.
+                refined[i] = 0.0;
+            } else if drop_halo[i] > 0 && !latched_main_subject {
+                let keep_prob = (1.0 - drop_sam[i]).clamp(0.0, 1.0);
+                let snapped = if keep_prob < 0.14 { 0.0 } else { keep_prob };
+                refined[i] = refined[i].min(snapped);
+            }
+        }
+    }
+
+    let feather_r = ((max_radius * 0.35).round() as usize).clamp(3, 18);
+    let keep_inf = build_influence_field(&keep_halo, cwu, chu, feather_r);
+    let drop_inf = build_influence_field(&drop_halo, cwu, chu, feather_r);
+
+    merge_refined_crop(cutout, (cx, cy, cw, ch), &refined, &keep_inf, &drop_inf);
+    Ok("SAM 2.1")
+}
+
+/// Local cutout refinement: prefers prompt-aware SAM 2.1 Tiny when installed, and
+/// falls back to the active background-removal model + hard-zero Drop enforcement
+/// when SAM 2.1 hasn't been downloaded yet.
 pub fn refine_local(
     spec: &ModelSpec,
     original: &DynamicImage,
     cutout: &mut RgbaImage,
     strokes: &[RefineStroke],
-) -> Result<(), AppError> {
+) -> Result<&'static str, AppError> {
+    if let Ok(tracker_dir) = crate::video::resolve_tracker_dir() {
+        match refine_local_with_sam2_dir(&tracker_dir, original, cutout, strokes) {
+            Ok(engine) => return Ok(engine),
+            Err(err) => {
+                crate::memstat::log_line(&format!(
+                    "[refine] SAM 2.1 refinement failed ({err}); falling back to active model"
+                ));
+            }
+        }
+    }
+
     let (width, height) = cutout.dimensions();
     let bounds = strokes_bounds(width, height, strokes).ok_or_else(|| {
         AppError::Io("Highlight an area on Original or Result before re-evaluating.".into())
@@ -448,22 +712,21 @@ pub fn refine_local(
                     let db = rgb_dist_sq(px, bg);
                     (db / (df + db + 1e-4)).clamp(0.0, 1.0)
                 }
-                _ => 0.65,
+                _ => 0.72,
             };
             if keep_mask[i] > 0 {
-                // Inside the user's Keep stroke: strongly favor FG where color matches
-                // the highlighted object OR where zoomed AI agrees.
-                let seed_boost = (0.35 + 0.65 * color_prob).clamp(0.0, 1.0);
+                let seed_boost = (0.55 + 0.45 * color_prob).clamp(0.0, 1.0);
                 prob = prob.max(seed_boost);
             } else {
-                // In the surrounding halo: blend zoomed AI with color affinity so
-                // connected pixels of the same arm/sleeve are picked up cleanly.
                 prob = prob.max((prob * 0.65 + color_prob * 0.45).clamp(0.0, 1.0));
             }
         }
 
-        // Drop highlight suppression.
-        if drop_halo[i] > 0 {
+        // Drop highlight suppression: force painted Drop core directly to 0.0 so
+        // erased outlines never retain partial alpha, and suppress the surrounding halo.
+        if drop_mask[i] > 0 {
+            prob = 0.0;
+        } else if drop_halo[i] > 0 {
             let bg_prob = match (keep_fg_color, bg_color) {
                 (Some(fg), Some(bg)) => {
                     let df = rgb_dist_sq(px, fg);
@@ -472,12 +735,7 @@ pub fn refine_local(
                 }
                 _ => 0.75,
             };
-            if drop_mask[i] > 0 {
-                let drop_cap = (1.0 - (0.45 + 0.55 * bg_prob)).clamp(0.0, 1.0);
-                prob = prob.min(drop_cap);
-            } else {
-                prob = prob.min((1.0 - bg_prob * 0.4).clamp(0.0, 1.0));
-            }
+            prob = prob.min((1.0 - bg_prob * 0.75).clamp(0.0, 1.0));
         }
 
         combined[i] = prob;
@@ -487,12 +745,13 @@ pub fn refine_local(
     let gf_radius = ((cw.max(ch) as f32 * 0.012).round() as usize).clamp(4, 16);
     let snapped = guided_filter(&guide_luma, &combined, cwu, chu, gf_radius, 0.0025);
 
-    // Apply the same clean smoothstep contrast shaping as main background removal.
-    let shaped: Vec<f32> = snapped
+    // Apply clean smoothstep contrast shaping and re-enforce hard zero inside Drop core
+    // so Guided Filter cannot bleed a faint luminance outline back into erased pixels.
+    let mut shaped: Vec<f32> = snapped
         .into_iter()
         .map(|v| {
-            let low = 0.08f32;
-            let high = 0.92f32;
+            let low = 0.12f32;
+            let high = 0.90f32;
             if v <= low {
                 0.0
             } else if v >= high {
@@ -503,13 +762,18 @@ pub fn refine_local(
             }
         })
         .collect();
+    for i in 0..n {
+        if drop_mask[i] > 0 {
+            shaped[i] = 0.0;
+        }
+    }
 
-    let feather_r = ((max_radius * 0.45).round() as usize).clamp(4, 24);
+    let feather_r = ((max_radius * 0.40).round() as usize).clamp(4, 20);
     let keep_inf = build_influence_field(&keep_halo, cwu, chu, feather_r);
     let drop_inf = build_influence_field(&drop_halo, cwu, chu, feather_r);
 
     merge_refined_crop(cutout, (cx, cy, cw, ch), &shaped, &keep_inf, &drop_inf);
-    Ok(())
+    Ok("Active model")
 }
 
 /// Copies RGB pixels from `erased_rgb` into `cutout` while keeping `cutout`'s
@@ -773,5 +1037,64 @@ mod tests {
         assert_eq!(d2[16 * 32 + 17], 0);
         assert_eq!(k2[16 * 32 + 22], 0);
         assert_eq!(d2[16 * 32 + 22], 255);
+    }
+
+    #[test]
+    fn sample_prompt_points_distributes_across_stroke() {
+        let mut mask = vec![0u8; 100 * 100];
+        for y in 45..55 {
+            for x in 10..90 {
+                mask[y * 100 + x] = 255;
+            }
+        }
+        let pts = sample_prompt_points_from_mask(&mask, 100, 100, 6, 0);
+        assert!(pts.len() >= 4 && pts.len() <= 6);
+        assert!(pts.iter().all(|p| p.label == 0));
+        let min_x = pts.iter().map(|p| p.x).fold(1.0f32, f32::min);
+        let max_x = pts.iter().map(|p| p.x).fold(0.0f32, f32::max);
+        assert!(max_x - min_x > 0.5, "points should span the stroke width");
+    }
+
+    #[test]
+    fn sam2_refine_erases_drop_outline_with_zero_ghost_when_weights_present() {
+        let dir = std::path::PathBuf::from(
+            "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/01434f9b-1982-4f4d-9c69-df495ab3c33e/scratch/sam21",
+        );
+        if !crate::models_dl::video_tracker_installed_in(&dir) {
+            return;
+        }
+        // Synthetic 256x256 image: red main subject square (x=30..120) + blue unwanted square (x=150..220).
+        let mut orig = RgbImage::from_pixel(256, 256, image::Rgb([24, 28, 36]));
+        let mut cutout = RgbaImage::from_pixel(256, 256, image::Rgba([24, 28, 36, 0]));
+        for y in 60..190 {
+            for x in 30..120 {
+                orig.put_pixel(x, y, image::Rgb([220, 60, 50]));
+                cutout.put_pixel(x, y, image::Rgba([220, 60, 50, 255]));
+            }
+            for x in 150..220 {
+                orig.put_pixel(x, y, image::Rgb([50, 130, 230]));
+                // Initially included in cutout; user paints Drop over it to remove it completely.
+                cutout.put_pixel(x, y, image::Rgba([50, 130, 230, 255]));
+            }
+        }
+        let drop_stroke = RefineStroke {
+            radius: 18.0,
+            keep: false,
+            points: vec![[185.0, 90.0], [185.0, 125.0], [185.0, 160.0]],
+        };
+        let engine = refine_local_with_sam2_dir(
+            &dir,
+            &DynamicImage::ImageRgb8(orig),
+            &mut cutout,
+            &[drop_stroke],
+        )
+        .expect("sam2 refine should succeed");
+        assert_eq!(engine, "SAM 2.1");
+        // Main subject stays solid opaque.
+        assert!(cutout.get_pixel(75, 125)[3] > 230);
+        // Dropped object center and border must be completely erased (alpha == 0, no faint outline).
+        assert_eq!(cutout.get_pixel(185, 125)[3], 0);
+        assert_eq!(cutout.get_pixel(151, 125)[3], 0);
+        assert_eq!(cutout.get_pixel(218, 125)[3], 0);
     }
 }

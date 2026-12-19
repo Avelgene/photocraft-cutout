@@ -472,7 +472,7 @@
             </div>
           </div>
         </div>
-        <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm" hidden />
+        <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" hidden />
       </section>
 
       <!-- Workspace (populated once an image or video clip is loaded) -->
@@ -485,7 +485,7 @@
             </div>
             <div class="pane-frame zoomable" id="originalFrame">
               <img id="originalImg" alt="Original image" draggable="false" />
-              <video id="originalVideo" class="original-video hidden" playsinline muted preload="auto"></video>
+              <video id="originalVideo" class="original-video hidden" crossorigin="anonymous" playsinline muted preload="auto"></video>
               <img id="videoMaskOverlay" class="video-mask-overlay hidden" alt="" draggable="false" />
               <canvas id="videoPointsCanvas" class="touchup-canvas video-points-canvas hidden"></canvas>
               <canvas id="eraseCanvas" class="touchup-canvas hidden"></canvas>

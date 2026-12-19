@@ -14,6 +14,7 @@ export interface DecodedClipMeta {
 export interface ExtractFramesOptions {
   videoEl: HTMLVideoElement;
   sourceUrl: string;
+  sourceBuffer?: ArrayBuffer | null;
   trimStart: number;
   trimEnd: number;
   targetFps: number;
@@ -113,13 +114,21 @@ function extractCodecDescription(mp4File: ReturnType<typeof createFile>, trackId
   return new Uint8Array(stream.buffer, 8);
 }
 
-async function parseMp4ForWebCodecs(sourceUrl: string): Promise<ParsedMp4Video | null> {
+async function parseMp4ForWebCodecs(
+  sourceUrl: string,
+  sourceBuffer?: ArrayBuffer | null,
+): Promise<ParsedMp4Video | null> {
   if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") {
     return null;
   }
-  const resp = await fetch(sourceUrl);
-  if (!resp.ok) return null;
-  const buf = await resp.arrayBuffer();
+  let buf: ArrayBuffer;
+  if (sourceBuffer && sourceBuffer.byteLength >= 64) {
+    buf = sourceBuffer.slice(0);
+  } else {
+    const resp = await fetch(sourceUrl);
+    if (!resp.ok) return null;
+    buf = await resp.arrayBuffer();
+  }
   if (buf.byteLength < 64) return null;
   // Only feed ISO BMFF containers (MP4/MOV: "ftyp" at offset 4) into mp4box.
   const hdr = new Uint8Array(buf, 0, 12);
@@ -472,7 +481,7 @@ export async function extractTrimmedVideoFrames(
   opts: ExtractFramesOptions,
 ): Promise<ExtractFramesResult> {
   try {
-    const parsed = await parseMp4ForWebCodecs(opts.sourceUrl);
+    const parsed = await parseMp4ForWebCodecs(opts.sourceUrl, opts.sourceBuffer);
     if (parsed) {
       const wcRes = await extractWithWebCodecs(parsed, opts);
       if (wcRes) return wcRes;

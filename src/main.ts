@@ -408,8 +408,19 @@ async function loadImageFromPath(path: string) {
   }
   const ext = extOf(path);
   if (!SUPPORTED_EXTENSIONS.includes(ext)) {
-    showToast(`Unsupported file type: .${ext || "?"}. Use PNG, JPG, WebP, or MP4.`, true);
+    showToast(`Unsupported file type: .${ext || "?"}. Use PNG, JPG, WebP, GIF, or MP4.`, true);
     return;
+  }
+  if (ext === "gif" || ext === "webp") {
+    try {
+      const probe = await invoke<AnimationProbe>("probe_animated_image", { path });
+      if (probe.isAnimated) {
+        await loadAnimatedImageFromPath(path);
+        return;
+      }
+    } catch (err) {
+      console.warn("probe_animated_image failed; loading as still image:", err);
+    }
   }
 
   if (typeof exitVideoMode === "function") exitVideoMode();
@@ -2357,6 +2368,7 @@ interface RefineStroke {
 interface RefineCutoutResult {
   resultPath: string;
   elapsedMs: number;
+  engine?: string;
 }
 
 let touchupActive = false;
@@ -2604,7 +2616,7 @@ async function runRefineReevaluate() {
     clearRefineHighlights();
     commitWorkspaceSnapshot("Refine Cutout");
     const secs = (res.elapsedMs / 1000).toFixed(1);
-    setStatus(`Refined (${secs}s).`, "success");
+    setStatus(res.engine === "SAM 2.1" ? `Refined with SAM 2.1 (${secs}s).` : `Refined (${secs}s).`, "success");
   } catch (err) {
     console.error("refine_cutout failed:", err);
     showToast(readableError(err), true);
@@ -5523,6 +5535,26 @@ interface LoadedVideoInfo {
   fileSize: number;
 }
 
+interface AnimationProbe {
+  isAnimated: boolean;
+  format: string;
+}
+
+interface LoadedAnimationInfo {
+  sessionId: string;
+  path: string;
+  fileName: string;
+  fileSize: number;
+  format: string;
+  width: number;
+  height: number;
+  frameCount: number;
+  durationSec: number;
+  sourceFps: number;
+  frameTimesMs: number[];
+  previewPaths: string[];
+}
+
 interface VideoPromptPoint {
   x: number;
   y: number;
@@ -5582,6 +5614,8 @@ const videoAutoCropCheck = document.getElementById("videoAutoCropCheck") as HTML
 let videoMode = false;
 let videoPath: string | null = null;
 let videoAssetUrl: string | null = null;
+let videoBlobUrl: string | null = null;
+let videoSourceBuffer: ArrayBuffer | null = null;
 let videoDuration = 0;
 let videoTrimStart = 0;
 let videoTrimEnd = 0;
@@ -5593,12 +5627,103 @@ let videoPreviewSeq = 0;
 let videoResultPath: string | null = null;
 let videoCancelRequested = false;
 
+// Animated GIF / WebP playback state (active when animSessionId !== null).
+let animSessionId: string | null = null;
+let animWidth = 0;
+let animHeight = 0;
+let animFrameTimesMs: number[] = [];
+let animPreviewUrls: string[] = [];
+let animPreloadedImgs: HTMLImageElement[] = [];
+let animCurrentTime = 0;
+let animCurrentIndex = 0;
+let animPlaying = false;
+let animRafId: number | null = null;
+let animLastTickMs = 0;
+
 function isVideoTrackerInstalled(): boolean {
   return bundledStatus.some((s) => s.key === "video-tracker" && s.installed);
 }
 
 function formatSec(sec: number): string {
   return `${Math.max(0, sec).toFixed(1)}s`;
+}
+
+function mimeForVideoPath(path: string): string {
+  const ext = extOf(path);
+  if (ext === "webm") return "video/webm";
+  if (ext === "mov") return "video/quicktime";
+  return "video/mp4";
+}
+
+function getActiveMediaTime(): number {
+  return animSessionId ? animCurrentTime : (originalVideo.currentTime || 0);
+}
+
+function findAnimFrameIndexAt(sec: number): number {
+  if (animFrameTimesMs.length <= 1) return 0;
+  const ms = Math.max(0, sec * 1000);
+  let idx = 0;
+  for (let i = 0; i < animFrameTimesMs.length; i++) {
+    if (animFrameTimesMs[i] <= ms + 0.5) idx = i;
+    else break;
+  }
+  return idx;
+}
+
+function showAnimFrameAtTime(sec: number) {
+  if (!animSessionId || animPreviewUrls.length === 0) return;
+  const clamped = Math.max(0, Math.min(videoDuration, sec));
+  animCurrentTime = clamped;
+  const idx = findAnimFrameIndexAt(clamped);
+  if (idx !== animCurrentIndex || !originalImg.src) {
+    animCurrentIndex = idx;
+    originalImg.src = animPreviewUrls[idx];
+  }
+  videoScrubSlider.value = String(clamped);
+  syncVideoTrimUi();
+}
+
+function pauseActiveMedia() {
+  if (animSessionId) {
+    animPlaying = false;
+    if (animRafId !== null) {
+      window.cancelAnimationFrame(animRafId);
+      animRafId = null;
+    }
+    videoPlayIcon.classList.remove("hidden");
+    videoPauseIcon.classList.add("hidden");
+  } else {
+    originalVideo.pause();
+  }
+}
+
+function startAnimPlayback() {
+  if (!animSessionId || animPreviewUrls.length === 0) return;
+  if (animCurrentTime < videoTrimStart || animCurrentTime >= videoTrimEnd - 0.02) {
+    showAnimFrameAtTime(videoTrimStart);
+  }
+  animPlaying = true;
+  animLastTickMs = performance.now();
+  videoPlayIcon.classList.add("hidden");
+  videoPauseIcon.classList.remove("hidden");
+  videoMaskOverlay.classList.add("hidden");
+
+  const tick = (now: number) => {
+    if (!animPlaying || !animSessionId || !videoMode) {
+      animRafId = null;
+      return;
+    }
+    const dtSec = Math.min(0.15, Math.max(0, (now - animLastTickMs) / 1000));
+    animLastTickMs = now;
+    let next = animCurrentTime + dtSec;
+    const endBound = Math.max(videoTrimStart + 0.02, videoTrimEnd);
+    if (next >= endBound) {
+      next = videoTrimStart;
+    }
+    showAnimFrameAtTime(next);
+    animRafId = window.requestAnimationFrame(tick);
+  };
+  animRafId = window.requestAnimationFrame(tick);
 }
 
 function syncVideoModelDownloadUi() {
@@ -5635,7 +5760,7 @@ function syncVideoTrimUi() {
   videoOutVal.textContent = formatSec(videoTrimEnd);
   const isTrimmed = videoTrimStart > 0.05 || videoTrimEnd < videoDuration - 0.05;
   videoResetTrimBtn.classList.toggle("hidden", !isTrimmed);
-  videoTimeText.textContent = `${formatSec(originalVideo.currentTime || 0)} / ${formatSec(videoDuration)}`;
+  videoTimeText.textContent = `${formatSec(getActiveMediaTime())} / ${formatSec(videoDuration)}`;
 }
 
 function syncVideoActionButtons() {
@@ -5652,6 +5777,20 @@ function syncVideoActionButtons() {
 
 function getRenderedVideoRect(): { left: number; top: number; width: number; height: number } | null {
   const frameRect = originalFrame.getBoundingClientRect();
+  if (animSessionId) {
+    const imgRect = originalImg.getBoundingClientRect();
+    if (imgRect.width < 2 || imgRect.height < 2) return null;
+    const natW = animWidth || originalImg.naturalWidth || imgRect.width;
+    const natH = animHeight || originalImg.naturalHeight || imgRect.height;
+    const boxW = imgRect.width;
+    const boxH = imgRect.height;
+    const scale = Math.min(boxW / natW, boxH / natH);
+    const drawW = natW * scale;
+    const drawH = natH * scale;
+    const left = imgRect.left - frameRect.left + (boxW - drawW) / 2;
+    const top = imgRect.top - frameRect.top + (boxH - drawH) / 2;
+    return { left, top, width: drawW, height: drawH };
+  }
   const vidRect = originalVideo.getBoundingClientRect();
   if (vidRect.width < 2 || vidRect.height < 2) return null;
   const natW = originalVideo.videoWidth || vidRect.width;
@@ -5767,16 +5906,30 @@ async function refreshVideoMaskPreview() {
   syncUndoRedoButtons();
   setStatus("Previewing subject mask\u2026");
   try {
-    const timeMs = Math.round((originalVideo.currentTime || 0) * 1000);
-    const frameKey = `${videoPath ?? "vid"}@${timeMs}`;
-    const captured = await captureVideoPreviewFrame(originalVideo, 1280);
-    if (seq !== videoPreviewSeq || !videoMode) return;
+    let preview: VideoMaskPreview;
+    if (animSessionId) {
+      const frameKey = `${animSessionId}@${animCurrentIndex}`;
+      preview = await invoke<VideoMaskPreview>("video_preview_mask", {
+        frameBytes: null,
+        frameKey,
+        points: videoPoints,
+        animSessionId,
+        animFrameIndex: animCurrentIndex,
+      });
+    } else {
+      const timeMs = Math.round((originalVideo.currentTime || 0) * 1000);
+      const frameKey = `${videoPath ?? "vid"}@${timeMs}`;
+      const captured = await captureVideoPreviewFrame(originalVideo, 1280);
+      if (seq !== videoPreviewSeq || !videoMode) return;
 
-    const preview = await invoke<VideoMaskPreview>("video_preview_mask", {
-      frameBytes: Array.from(captured.bytes),
-      frameKey,
-      points: videoPoints,
-    });
+      preview = await invoke<VideoMaskPreview>("video_preview_mask", {
+        frameBytes: Array.from(captured.bytes),
+        frameKey,
+        points: videoPoints,
+        animSessionId: null,
+        animFrameIndex: null,
+      });
+    }
     if (seq !== videoPreviewSeq || !videoMode) return;
 
     const src = convertFileSrc(preview.maskPath);
@@ -5818,11 +5971,17 @@ async function redoVideoPoints() {
 
 function exitVideoMode() {
   if (!videoMode) return;
+  pauseActiveMedia();
   videoMode = false;
   videoCancelRequested = true;
   videoPreviewSeq++;
   videoPath = null;
   videoAssetUrl = null;
+  if (videoBlobUrl) {
+    URL.revokeObjectURL(videoBlobUrl);
+    videoBlobUrl = null;
+  }
+  videoSourceBuffer = null;
   videoResultPath = null;
   videoDuration = 0;
   videoTrimStart = 0;
@@ -5831,6 +5990,17 @@ function exitVideoMode() {
   videoPointHistory = [[]];
   videoPointHistoryIndex = 0;
   videoPreviewBusy = false;
+
+  animSessionId = null;
+  animWidth = 0;
+  animHeight = 0;
+  animFrameTimesMs = [];
+  animPreviewUrls = [];
+  for (const im of animPreloadedImgs) im.src = "";
+  animPreloadedImgs = [];
+  animCurrentTime = 0;
+  animCurrentIndex = 0;
+  animPlaying = false;
 
   originalVideo.pause();
   originalVideo.removeAttribute("src");
@@ -5850,59 +6020,78 @@ function exitVideoMode() {
   void invoke("clear_video_session").catch(() => {});
 }
 
+function prepareAnimationWorkspaceShell(fileName: string, filePath: string, showVideoElement: boolean) {
+  resetZoomIfReady();
+  closeExportModal();
+  closeReplaceConfirmModal();
+  if (touchupActive) endTouchup();
+  if (eraseActive) endErase();
+  if (videoMode) exitVideoMode();
+  currentImagePath = null;
+  currentSourceRgbPath = null;
+  currentResultPath = null;
+  hasCutoutResult = false;
+  clearPhotoCraftLayerContext();
+  syncPhotoCraftEditContext();
+  void invoke("clear_session_files").catch(() => {});
+  void invoke("clear_video_session").catch(() => {});
+
+  videoMode = true;
+  videoPath = filePath;
+  currentSourceName = filePath;
+  videoResultPath = null;
+  videoPoints = [];
+  videoPointHistory = [[]];
+  videoPointHistoryIndex = 0;
+
+  workspace.classList.add("video-mode");
+  document.body.classList.add("video-active");
+  originalFrame.classList.remove("zoomable");
+  resultFrame.classList.remove("zoomable");
+  originalImg.src = "";
+  originalImg.classList.toggle("hidden", showVideoElement);
+  originalVideo.classList.toggle("hidden", !showVideoElement);
+  resultImg.src = "";
+  resultImg.classList.add("hidden");
+  resultPlaceholder.classList.remove("hidden");
+  videoMaskOverlay.src = "";
+  videoMaskOverlay.classList.add("hidden");
+  videoPointsCanvas.classList.remove("hidden");
+  videoBar.classList.remove("hidden");
+
+  originalModePill.textContent = "Click Subject";
+  originalModePill.classList.remove("hidden");
+  fileNameEl.textContent = fileName;
+  fileDimsEl.textContent = "Loading clip\u2026";
+
+  setScreenView("workspace");
+  syncVideoModelDownloadUi();
+  syncVideoActionButtons();
+}
+
 async function loadVideoFromPath(path: string) {
   setStatus("Loading video\u2026");
   try {
     const info = await invoke<LoadedVideoInfo>("load_video_file", { path });
+    prepareAnimationWorkspaceShell(info.fileName, info.path, true);
 
-    // Clean any previous still-image or video state first.
-    resetZoomIfReady();
-    closeExportModal();
-    closeReplaceConfirmModal();
-    if (touchupActive) endTouchup();
-    if (eraseActive) endErase();
-    if (videoMode) exitVideoMode();
-    currentImagePath = null;
-    currentSourceRgbPath = null;
-    currentResultPath = null;
-    hasCutoutResult = false;
-    clearPhotoCraftLayerContext();
-    syncPhotoCraftEditContext();
-    void invoke("clear_session_files").catch(() => {});
-    void invoke("clear_video_session").catch(() => {});
-
-    videoMode = true;
-    videoPath = info.path;
     videoAssetUrl = convertFileSrc(info.path);
-    currentSourceName = info.path;
-    videoResultPath = null;
-    videoPoints = [];
-    videoPointHistory = [[]];
-    videoPointHistoryIndex = 0;
-
-    workspace.classList.add("video-mode");
-    document.body.classList.add("video-active");
-    originalFrame.classList.remove("zoomable");
-    resultFrame.classList.remove("zoomable");
-    originalImg.src = "";
-    originalImg.classList.add("hidden");
-    resultImg.src = "";
-    resultImg.classList.add("hidden");
-    resultPlaceholder.classList.remove("hidden");
-    videoMaskOverlay.src = "";
-    videoMaskOverlay.classList.add("hidden");
-    originalVideo.classList.remove("hidden");
-    videoPointsCanvas.classList.remove("hidden");
-    videoBar.classList.remove("hidden");
-
-    originalModePill.textContent = "Click Subject";
-    originalModePill.classList.remove("hidden");
-    fileNameEl.textContent = info.fileName;
-    fileDimsEl.textContent = "Loading clip\u2026";
-
-    setScreenView("workspace");
-    syncVideoModelDownloadUi();
-    syncVideoActionButtons();
+    // Load the clip bytes into a same-origin blob: URL so drawing <video> onto
+    // an offscreen canvas never taints it in Windows WebView2 (tauri.localhost vs asset.localhost),
+    // and reuse the buffer directly in mp4box without fetching the file twice.
+    let playbackUrl = videoAssetUrl;
+    try {
+      const resp = await fetch(videoAssetUrl);
+      if (resp.ok) {
+        const buf = await resp.arrayBuffer();
+        videoSourceBuffer = buf;
+        const blob = new Blob([buf], { type: mimeForVideoPath(info.path) });
+        videoBlobUrl = URL.createObjectURL(blob);
+        playbackUrl = videoBlobUrl;
+      }
+    } catch (fetchErr) {
+      console.warn("Couldn't create same-origin blob URL for video; falling back to asset URL:", fetchErr);
+    }
 
     await new Promise<void>((resolve, reject) => {
       const onLoaded = () => {
@@ -5917,9 +6106,10 @@ async function loadVideoFromPath(path: string) {
         originalVideo.removeEventListener("loadeddata", onLoaded);
         originalVideo.removeEventListener("error", onErr);
       };
+      originalVideo.crossOrigin = "anonymous";
       originalVideo.addEventListener("loadeddata", onLoaded, { once: true });
       originalVideo.addEventListener("error", onErr, { once: true });
-      originalVideo.src = videoAssetUrl!;
+      originalVideo.src = playbackUrl;
       originalVideo.load();
     });
 
@@ -5951,13 +6141,71 @@ async function loadVideoFromPath(path: string) {
   }
 }
 
+async function loadAnimatedImageFromPath(path: string) {
+  setStatus("Loading animation\u2026");
+  try {
+    const info = await invoke<LoadedAnimationInfo>("load_animated_image", { path });
+    prepareAnimationWorkspaceShell(info.fileName, info.path, false);
+
+    animSessionId = info.sessionId;
+    animWidth = info.width;
+    animHeight = info.height;
+    animFrameTimesMs = info.frameTimesMs;
+    animPreviewUrls = info.previewPaths.map((p) => convertFileSrc(p));
+    animCurrentTime = 0;
+    animCurrentIndex = 0;
+    animPlaying = false;
+
+    videoDuration = Math.max(0.05, info.durationSec);
+    videoTrimStart = 0;
+    videoTrimEnd = videoDuration;
+    videoScrubSlider.min = "0";
+    videoScrubSlider.max = String(videoDuration);
+    videoScrubSlider.step = String(Math.max(0.01, Math.min(0.04, videoDuration / Math.max(10, info.frameCount))));
+    videoScrubSlider.value = "0";
+
+    // Display frame 0 and wait for layout so overlay bounds align pixel-accurately.
+    if (animPreviewUrls.length > 0) {
+      await new Promise<void>((resolve) => {
+        const done = () => resolve();
+        originalImg.addEventListener("load", done, { once: true });
+        originalImg.addEventListener("error", done, { once: true });
+        originalImg.src = animPreviewUrls[0];
+      });
+      // Preload remaining preview frames quietly so scrubbing and playback never flicker.
+      animPreloadedImgs = animPreviewUrls.slice(1).map((u) => {
+        const im = new Image();
+        im.src = u;
+        return im;
+      });
+    }
+
+    const fmt = info.format.toUpperCase();
+    fileDimsEl.textContent = `${info.width} \u00d7 ${info.height}px \u00b7 ${info.frameCount} frames (${fmt})`;
+    syncVideoTrimUi();
+    layoutVideoOverlays();
+    syncAllSliderFills();
+    setStatus(
+      isVideoTrackerInstalled()
+        ? "Click the subject to keep (right-click to exclude)."
+        : "Download SAM 2.1 (~181 MB) to track subjects in animations.",
+    );
+  } catch (err) {
+    exitVideoMode();
+    resetWorkspace();
+    console.error("load_animated_image failed:", err);
+    showToast(readableError(err), true);
+  }
+}
+
 function cancelVideoProcessing() {
   videoCancelRequested = true;
   void invoke("video_track_cancel").catch(() => {});
 }
 
 async function runVideoRemoval() {
-  if (!videoMode || !videoPath || !videoAssetUrl || isProcessing) return;
+  if (!videoMode || !videoPath || isProcessing) return;
+  if (!animSessionId && !videoAssetUrl) return;
   if (!isVideoTrackerInstalled()) {
     showToast("Download SAM 2.1 (~181 MB) first.", true);
     return;
@@ -5967,7 +6215,7 @@ async function runVideoRemoval() {
     return;
   }
 
-  originalVideo.pause();
+  pauseActiveMedia();
   videoCancelRequested = false;
   isProcessing = true;
   removeBgBtn.disabled = true;
@@ -5980,8 +6228,8 @@ async function runVideoRemoval() {
   resultPlaceholder.classList.add("hidden");
   resultImg.classList.add("hidden");
   processingOverlay.classList.remove("hidden");
-  processingLabel.textContent = "Decoding video frames\u2026";
-  setStatus("Decoding clip\u2026");
+  processingLabel.textContent = animSessionId ? "Preparing animation frames\u2026" : "Decoding video frames\u2026";
+  setStatus(animSessionId ? "Tracking animation\u2026" : "Decoding clip\u2026");
 
   try {
     const targetFps = Number(videoFpsSelect.value) || 0;
@@ -5989,60 +6237,81 @@ async function runVideoRemoval() {
     const quality = Number(videoQualitySlider.value) || 85;
     const loopForever = videoLoopCheck.checked;
     const autoCrop = videoAutoCropCheck.checked;
-    const seedTime = Math.max(videoTrimStart, Math.min(videoTrimEnd, originalVideo.currentTime || videoTrimStart));
+    const seedTime = Math.max(videoTrimStart, Math.min(videoTrimEnd, getActiveMediaTime() || videoTrimStart));
 
-    // Buffer frames cleanly in two passes: collect encoded JPEGs in order, then push to Rust session.
-    const framesBuffer: Uint8Array[] = [];
-    const extracted = await extractTrimmedVideoFrames({
-      videoEl: originalVideo,
-      sourceUrl: videoAssetUrl,
-      trimStart: videoTrimStart,
-      trimEnd: videoTrimEnd,
-      targetFps,
-      maxSize,
-      seedTime,
-      isCancelled: () => videoCancelRequested,
-      onFrame: async (idx, total, bytes) => {
-        framesBuffer[idx] = bytes;
-        processingLabel.textContent = `Decoding frame ${idx + 1} / ${total}\u2026`;
-      },
-    });
-
-    if (videoCancelRequested) throw new Error("Cancelled.");
-
-    const sessionId = await invoke<string>("video_track_begin", {
-      args: {
-        totalFrames: extracted.totalFrames,
-        seedIndex: extracted.seedIndex,
-        width: extracted.width,
-        height: extracted.height,
-        fps: extracted.fps,
-        quality,
-        lossless: quality >= 100,
-        loopForever,
-        autoCrop,
-        points: videoPoints,
-      },
-    });
-
-    for (let i = 0; i < extracted.totalFrames; i++) {
-      if (videoCancelRequested) {
-        void invoke("video_track_cancel").catch(() => {});
-        throw new Error("Cancelled.");
-      }
-      processingLabel.textContent = `Uploading frame ${i + 1} / ${extracted.totalFrames}\u2026`;
-      await invoke("video_track_push_frame", {
-        sessionId,
-        index: i,
-        frameBytes: Array.from(framesBuffer[i]),
+    let res: VideoTrackResult;
+    if (animSessionId) {
+      res = await invoke<VideoTrackResult>("video_track_animation", {
+        args: {
+          sessionId: animSessionId,
+          trimStart: videoTrimStart,
+          trimEnd: videoTrimEnd,
+          seedTime,
+          targetFps,
+          maxSize,
+          quality,
+          lossless: quality >= 100,
+          loopForever,
+          autoCrop,
+          points: videoPoints,
+        },
       });
+    } else {
+      // Buffer frames cleanly in two passes: collect encoded JPEGs in order, then push to Rust session.
+      const framesBuffer: Uint8Array[] = [];
+      const extracted = await extractTrimmedVideoFrames({
+        videoEl: originalVideo,
+        sourceUrl: videoAssetUrl!,
+        sourceBuffer: videoSourceBuffer,
+        trimStart: videoTrimStart,
+        trimEnd: videoTrimEnd,
+        targetFps,
+        maxSize,
+        seedTime,
+        isCancelled: () => videoCancelRequested,
+        onFrame: async (idx, total, bytes) => {
+          framesBuffer[idx] = bytes;
+          processingLabel.textContent = `Decoding frame ${idx + 1} / ${total}\u2026`;
+        },
+      });
+
+      if (videoCancelRequested) throw new Error("Cancelled.");
+
+      const sessionId = await invoke<string>("video_track_begin", {
+        args: {
+          totalFrames: extracted.totalFrames,
+          seedIndex: extracted.seedIndex,
+          width: extracted.width,
+          height: extracted.height,
+          fps: extracted.fps,
+          quality,
+          lossless: quality >= 100,
+          loopForever,
+          autoCrop,
+          points: videoPoints,
+        },
+      });
+
+      for (let i = 0; i < extracted.totalFrames; i++) {
+        if (videoCancelRequested) {
+          void invoke("video_track_cancel").catch(() => {});
+          throw new Error("Cancelled.");
+        }
+        processingLabel.textContent = `Uploading frame ${i + 1} / ${extracted.totalFrames}\u2026`;
+        await invoke("video_track_push_frame", {
+          sessionId,
+          index: i,
+          frameBytes: Array.from(framesBuffer[i]),
+        });
+      }
+      framesBuffer.length = 0;
+
+      processingLabel.textContent = `Tracking subject (0 / ${extracted.totalFrames})\u2026`;
+      setStatus("Tracking subject\u2026");
+
+      res = await invoke<VideoTrackResult>("video_track_run", { sessionId });
     }
-    framesBuffer.length = 0;
 
-    processingLabel.textContent = `Tracking subject (0 / ${extracted.totalFrames})\u2026`;
-    setStatus("Tracking subject\u2026");
-
-    const res = await invoke<VideoTrackResult>("video_track_run", { sessionId });
     videoResultPath = res.resultPath;
     const src = convertFileSrc(res.resultPath);
     resultImg.src = src.startsWith("data:") ? src : `${src}?t=${Date.now()}`;
@@ -6062,7 +6331,7 @@ async function runVideoRemoval() {
     } else {
       console.error("video removal failed:", err);
       showToast(message, true);
-      setStatus("Video background removal failed.", "error");
+      setStatus("Background removal failed.", "error");
     }
     if (videoResultPath) {
       resultImg.classList.remove("hidden");
@@ -6117,7 +6386,7 @@ videoPointsCanvas.addEventListener("pointerdown", (e) => {
   if (!videoMode || isProcessing) return;
   if (e.button !== 0 && e.button !== 2) return;
   e.preventDefault();
-  originalVideo.pause();
+  pauseActiveMedia();
   const rect = videoPointsCanvas.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return;
   const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -6139,6 +6408,11 @@ videoDownloadModelBtn.addEventListener("click", () => {
 
 videoPlayBtn.addEventListener("click", () => {
   if (!videoMode) return;
+  if (animSessionId) {
+    if (animPlaying) pauseActiveMedia();
+    else startAnimPlayback();
+    return;
+  }
   if (originalVideo.paused) {
     if (originalVideo.currentTime < videoTrimStart || originalVideo.currentTime >= videoTrimEnd - 0.04) {
       originalVideo.currentTime = videoTrimStart;
@@ -6161,7 +6435,7 @@ originalVideo.addEventListener("pause", () => {
 });
 
 originalVideo.addEventListener("timeupdate", () => {
-  if (!videoMode) return;
+  if (!videoMode || animSessionId) return;
   if (!originalVideo.paused && originalVideo.currentTime >= videoTrimEnd) {
     originalVideo.currentTime = videoTrimStart;
   }
@@ -6171,22 +6445,27 @@ originalVideo.addEventListener("timeupdate", () => {
 
 videoScrubSlider.addEventListener("input", () => {
   if (!videoMode) return;
-  originalVideo.pause();
-  originalVideo.currentTime = Number(videoScrubSlider.value) || 0;
+  pauseActiveMedia();
+  const t = Number(videoScrubSlider.value) || 0;
   videoMaskOverlay.classList.add("hidden");
-  syncVideoTrimUi();
+  if (animSessionId) {
+    showAnimFrameAtTime(t);
+  } else {
+    originalVideo.currentTime = t;
+    syncVideoTrimUi();
+  }
 });
 
 videoSetInBtn.addEventListener("click", () => {
   if (!videoMode) return;
-  const t = originalVideo.currentTime || 0;
+  const t = getActiveMediaTime();
   videoTrimStart = Math.max(0, Math.min(t, Math.max(0, videoTrimEnd - 0.1)));
   syncVideoTrimUi();
 });
 
 videoSetOutBtn.addEventListener("click", () => {
   if (!videoMode) return;
-  const t = originalVideo.currentTime || videoDuration;
+  const t = getActiveMediaTime() || videoDuration;
   videoTrimEnd = Math.min(videoDuration, Math.max(t, Math.min(videoDuration, videoTrimStart + 0.1)));
   syncVideoTrimUi();
 });
